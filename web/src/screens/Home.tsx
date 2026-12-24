@@ -1,5 +1,5 @@
-import { INSIDE } from '../lib/config';
 import { Drop } from './Drop';
+import { Pit } from './Pit';
 import { Row } from './Row';
 import { Who } from './Who';
 import { Works } from './Works';
@@ -23,13 +23,6 @@ function Limits() {
           </div>
         ))}
       </dl>
-      <p className="ends">
-        <a href={INSIDE.code}>Code</a>
-        <a href={INSIDE.threats}>What can go wrong</a>
-        {INSIDE.contract && <a href={INSIDE.contract}>The contract</a>}
-        <a href="#/demo">Demo</a>
-        <a href="#/check">Check a vault</a>
-      </p>
     </section>
   );
 }
@@ -41,5 +34,6 @@ export const Home = () => (
     <Row />
     <Who />
     <Limits />
+    <Pit />
   </main>
 );

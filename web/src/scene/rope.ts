@@ -249,7 +249,7 @@ export class Rope {
   readonly group = new THREE.Group();
   /** The loop at the lower end. Whoever holds the rope says where it is. */
   readonly end: THREE.Group;
-  private material: THREE.MeshStandardMaterial;
+  readonly material: THREE.MeshStandardMaterial;
   private twine: THREE.MeshStandardMaterial;
   private upper: Chain | null = null;
   private lower: Chain | null = null;

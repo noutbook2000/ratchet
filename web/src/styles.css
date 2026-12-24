@@ -25,7 +25,7 @@ a {
 }
 h1,
 h2 {
-  font: 800 clamp(2.4rem, 5.2vw, 5.4rem) / 0.98 var(--display);
+  font: 800 clamp(2.4rem, 5.2vw, 5.4rem) / 1.06 var(--display);
   font-stretch: 100%;
   letter-spacing: -0.02em;
   text-wrap: balance;
@@ -325,12 +325,14 @@ input[type='range']::-moz-range-thumb {
 /* Where one room ends and the next begins, the edge is cut like the rail */
 .hanging,
 .who,
-.limits {
+.limits,
+.pit {
   position: relative;
 }
 .hanging::before,
 .who::before,
-.limits::before {
+.limits::before,
+.pit::before {
   content: '';
   position: absolute;
   z-index: 1;
@@ -347,6 +349,10 @@ input[type='range']::-moz-range-thumb {
 }
 .limits {
   --above: #0b0f0c;
+}
+
+.pit {
+  --above: #1fc46b;
 }
 
 /* Five vaults on five ropes */
@@ -396,6 +402,27 @@ input[type='range']::-moz-range-thumb {
 .who .btn:not(.plain) {
   background: var(--green);
   color: var(--ink);
+}
+
+/* The bottom of the shaft, and the way out */
+.pit-words {
+  position: absolute;
+  left: var(--pad);
+  bottom: clamp(5rem, 14vh, 8rem);
+  width: min(33rem, 38vw);
+}
+.pit-words .lead {
+  margin: 1.1rem 0 1.5rem;
+}
+.pit .btn {
+  background: var(--green);
+  color: var(--ink);
+}
+.pit .ends {
+  position: absolute;
+  left: var(--pad);
+  bottom: clamp(1.1rem, 4vh, 2.4rem);
+  color: var(--paper);
 }
 
 /* What it will not do: said as loudly as the rest */
@@ -454,7 +481,7 @@ input[type='range']::-moz-range-thumb {
 }
 .pull-words h1 {
   font-size: clamp(2.6rem, 5.6vw, 6rem);
-  line-height: 0.92;
+  line-height: 1.04;
 }
 .sentence {
   font: 800 clamp(1.5rem, 2.5vw, 2.7rem) / 1.35 var(--display);
@@ -533,6 +560,9 @@ input[type='range']::-moz-range-thumb {
   font-size: clamp(2.6rem, 5.6vw, 6rem);
   line-height: 0.92;
 }
+.book-words > h1 + .task {
+  margin-top: -1.9rem;
+}
 .task,
 .row {
   display: grid;
@@ -597,6 +627,7 @@ input[type='range']::-moz-range-thumb {
   .drop.shaft,
   .pull.shaft,
   .who .shaft,
+  .pit .shaft,
   .pair.shaft {
     height: auto;
     min-height: calc(100svh - 4.4rem);
@@ -609,6 +640,7 @@ input[type='range']::-moz-range-thumb {
   .drop canvas,
   .works canvas,
   .who canvas,
+  .pit canvas,
   .pull canvas,
   .pair canvas {
     height: var(--picture);
@@ -617,6 +649,7 @@ input[type='range']::-moz-range-thumb {
   .pull-words,
   .demo-words,
   .who-words,
+  .pit-words,
   .works-words {
     position: relative;
     inset: auto;
@@ -626,6 +659,9 @@ input[type='range']::-moz-range-thumb {
   .works-words {
     position: absolute;
     inset: 0 0 auto;
+  }
+  .works .shaft {
+    --picture: min(66svh, calc(100svh - 17.5rem));
   }
   .drop .btn:not(.plain),
   .pair .btn:not(.plain) {
@@ -656,10 +692,21 @@ input[type='range']::-moz-range-thumb {
   }
   .limits dt {
     font-size: 9.6vw;
+    line-height: 1.02;
   }
   .ends {
     flex-wrap: wrap;
     gap: 0.4rem 1.4rem;
+  }
+  .pit {
+    background: #0b0f0c;
+  }
+  .pit .ends {
+    position: static;
+    padding: 0.6rem var(--pad) 1.6rem;
+  }
+  .pit .shaft {
+    min-height: 0;
   }
   .book > .shaft {
     position: absolute;

@@ -2,9 +2,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CAR, Lift, TRACK, type LiftSize, type Palette } from './lift';
+import { Pit } from './pit';
 import { Rails } from './rails';
 import { cutHere, MARK } from './cuthere';
 import { Sign } from './paint';
+import { Winch } from './winch';
 
 export type Dark = { from: number; to: number; least: number };
 const WALL_Z = -1.75;
@@ -35,6 +37,8 @@ export class Stage {
   private shaking = 0;
   private lookY = 0;
   private lookSpeed = 0;
+  /** Whether a mouse has been over the picture. */
+  private held = false;
   private lean = { x: 0, y: 0, gx: 0, gy: 0 };
   private watch: ResizeObserver;
   /** Size of the picture at the depth of the cars, in world units. */
@@ -226,6 +230,24 @@ export class Stage {
     }
     this.floor.position.y = y - (CAR.h / 2 + 0.26) * scale;
   }
+  /** The winch that the rope of a lift comes from, on the wall at this place. */
+  addWinch(l: Lift, x: number, y: number) {
+    const w = new Winch(this.palette, this.patch, l, x, y, WALL_Z);
+    this.addThing(w);
+    return w;
+  }
+  /** Makes this the bottom of the shaft. The mouse holds a torch there. */
+  addPit(floor: number, lamp: [number, number], ladder: number) {
+    const p = new Pit(this, floor, lamp, ladder);
+    // Down here nobody painted: it is brick from side to side.
+    const { mesh, maps } = this.brick(1);
+    mesh.scale.x = 60;
+    mesh.position.z -= 0.003;
+    for (const t of maps) t.repeat.x = 60 / BRICKS.wide;
+    this.scene.add(mesh);
+    this.addThing({ step: (dt) => p.step(dt, this.held ? { x: this.lean.gx, y: this.lean.gy } : null) });
+    return p;
+  }
   addThing(t: { step: (dt: number) => boolean; group?: THREE.Object3D }) {
     this.things.push(t);
     if (t.group) this.scene.add(t.group);
@@ -300,6 +322,7 @@ export class Stage {
   }
   /** Where the pointer is, from -1 to 1. The picture leans with it a little. */
   look(x: number, y: number) {
+    this.held = true;
     this.lean.gx = x;
     this.lean.gy = y;
     this.wake();

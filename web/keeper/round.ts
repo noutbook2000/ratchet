@@ -1,5 +1,5 @@
-import { TESTNET, testnet } from '../src/lib/config';
-import { everything, explain, PRICE_UNIT, release, report, settle, startCover, watching, type Watch } from '../src/lib/ratchet';
+import { coinsOf, TESTNET, testnet, units } from '../src/lib/config';
+import { everything, explain, makeOffer, PRICE_UNIT, release, report, settle, startCover, watching, type Watch } from '../src/lib/ratchet';
 import { sv, type Signer } from '../src/lib/soroban';
 import { stateOf, type Rules } from '../src/lib/state';
 
@@ -37,4 +37,19 @@ export async function round(me: Signer, say: (line: string) => void = console.lo
     if (s.is === 'owed') await did(`settle ${c.id}`, settle(me, c.id));
     if (s.is === 'over' || s.is === 'void') await did(`release ${c.id}`, release(me, c.id));
   }
+}
+
+const DAY = 86_400;
+/**
+ * Everybody who tries the practice vault takes a little of the money behind it. When little is left, this
+ * wallet puts in some of its own, from the testnet faucet. With real money nobody would do that for free.
+ */
+export async function restock(me: Signer, say: (line: string) => void = console.log, least = 2_500) {
+  const soon = Math.floor(Date.now() / 1000);
+  const { offers } = await everything(Infinity);
+  const open = offers.filter((o) => o.vault === TESTNET.practice && Number(o.until) > soon + 60 * DAY);
+  const left = coinsOf(open.reduce((sum, o) => sum + o.free, 0n));
+  if (left >= least) return;
+  const { hash } = await makeOffer(me, TESTNET.practice!, units(5_000), 200, soon + 300 * DAY);
+  say(`backed the practice vault, ${Math.round(left)} was left ${hash}`);
 }

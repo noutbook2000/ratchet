@@ -14,6 +14,8 @@ export function useWork(after: () => unknown) {
       await after();
     } catch (e) {
       setError(explain(e));
+      // Often the reason is that somebody else was first. Then the page should show how things stand now.
+      await Promise.resolve(after()).catch(() => {});
     } finally {
       setBusy('');
     }

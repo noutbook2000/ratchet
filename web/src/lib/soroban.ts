@@ -144,11 +144,23 @@ export class CantPay extends Error {
   }
 }
 
+/**
+ * The network took the transaction and it failed there, seconds after the same call had worked in a dry run. Somebody
+ * else was in between: two offers in one ledger want the same number, and the second one finds it taken. Nothing moved.
+ */
+export class Overtaken extends Error {
+  constructor() {
+    super('Somebody else was a moment faster, so nothing moved. Press again.');
+  }
+}
+
 // ───────────── writes ─────────────
 
 export type Signer = {
   address: string;
   sign: (txXdr: string, passphrase: string) => Promise<string>;
+  /** Signs without asking anybody, so the same thing can be tried again without a second question. */
+  quiet?: boolean;
 };
 
 export type Sent = { hash: string; result: unknown };
@@ -190,8 +202,8 @@ export const prepare = (chain: Chain, from: string, contractId: string, method: 
 export async function create(chain: Chain, signer: Signer, codeHash: string, args: xdr.ScVal[]) {
   const operation = Operation.createCustomContract({
     address: new Address(signer.address),
-    wasmHash: Buffer.from(codeHash, 'hex'),
-    salt: Buffer.from(crypto.getRandomValues(new Uint8Array(32))),
+    wasmHash: Uint8Array.from(codeHash.match(/../g)!, (byte) => parseInt(byte, 16)),
+    salt: crypto.getRandomValues(new Uint8Array(32)),
     constructorArgs: args,
   });
   const { hash, result } = await submit(chain, await signer.sign(await prepareOperation(chain, signer.address, operation), chain.passphrase));
@@ -205,7 +217,14 @@ export async function invoke(
   method: string,
   args: xdr.ScVal[],
 ): Promise<Sent> {
-  return submit(chain, await signer.sign(await prepare(chain, signer.address, contractId, method, args), chain.passphrase));
+  for (let turn = 1; ; turn++) {
+    const signed = await signer.sign(await prepare(chain, signer.address, contractId, method, args), chain.passphrase);
+    try {
+      return await submit(chain, signed);
+    } catch (e) {
+      if (!(e instanceof Overtaken) || !signer.quiet || turn === 4) throw e;
+    }
+  }
 }
 
 /** The name of the network's refusal, like txInsufficientBalance. */
@@ -233,10 +252,12 @@ export async function submit(chain: Chain, signedXdr: string): Promise<Sent> {
     attempts: 40,
     sleepStrategy: () => 1500,
   });
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(`Transaction ${sent.hash.slice(0, 8)}… failed on chain (${done.status}).`);
+  if (done.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
+    throw new Error('The network has not answered yet. Look again in a minute before you press again.');
   }
+  // One that failed has used up its number too.
   if ('source' in signed) lastSent.set(numberKey(chain, signed.source), BigInt(signed.sequence));
+  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Overtaken();
   const ret = 'returnValue' in done && done.returnValue ? scValToNative(done.returnValue) : undefined;
   return { hash: sent.hash, result: ret };
 }

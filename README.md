@@ -17,8 +17,23 @@ vault's number. The pawl is the cover.
 
 <p>
   <img src="docs/img/home.jpg" width="49%" alt="Home: a black ratchet wheel on green, and the words 1 went in, 0.4756 is left">
-  <img src="docs/img/check.jpg" width="49%" alt="Check a vault: earnUSDC, what one share is worth now and what a fall would cost with and without a cover">
+  <img src="docs/img/demo.jpg" width="49%" alt="The demo after a robbery: 475.60 without a cover, 975.60 with one, held by a white pawl">
 </p>
+
+## A robbery that already happened
+
+These are from one run of the demo on testnet, on December 24, 2026. Two savers had 1,000 XLM each in the same vault.
+
+1. [A thief takes 1,048.80 of the 2,000 XLM](https://stellar.expert/explorer/testnet/tx/2e0f85d4c12f1a26d96f89a978a4f09c790383e588993b0f25916470085d445b)
+   through a hole left in our demo vault on purpose. Every share is worth 0.4756 now.
+2. [Ratchet reads the new number](https://stellar.expert/explorer/testnet/tx/bf7d8a0b093369c64f7608dd50acca5368ac4585a7a1c3a8f0b8e95ea1b9772a). Here the
+   thief's own wallet asked it to. It doesn't matter who asks.
+3. [The covered saver is sent 500 XLM](https://stellar.expert/explorer/testnet/tx/caabf4171dcdfc09c21fd76e9a360a88cdfd6acd8d857cb22854edaa03688d0a). It comes
+   from the backer's locked money. In the demo the backer's own wallet asks for the payment, but anyone's would do:
+   the backer can't refuse. The network fee was 0.0032 XLM.
+
+In [another run](https://stellar.expert/explorer/testnet/tx/46be8a73934c774f859d8ac7312e278338b4d9366a01a40dcf3173e90cdeb40d) the vault lost 30%, and the bot did
+the rest: it started the cover, saw the fall and sent the saver 290 XLM.
 
 ## How it works
 
@@ -96,6 +111,8 @@ We have no connection to the teams behind these vaults, and nothing here says th
 
 ## The site
 
+<img src="docs/img/check.jpg" width="70%" alt="Check a vault: earnUSDC, what one share is worth now and what a fall would cost with and without a cover">
+
 | Page | Network | What you do there |
 | --- | --- | --- |
 | Home | mainnet, read-only | See the number of the robbed pool, live, and how a cover would have held |
@@ -105,13 +122,25 @@ We have no connection to the teams behind these vaults, and nothing here says th
 | Back a vault | testnet | Lock coins behind a vault for a fee, take back what is free |
 
 On testnet the wait is 10 seconds instead of 7 days and a fall is confirmed in 10 seconds instead of a day, so
-that a whole robbery fits into a minute. The pages say so where it matters. The demo vault is our own, with a hole in it
-on purpose. Addresses are in [`deployments/testnet.json`](deployments/testnet.json).
+that a whole robbery fits into a minute. The pages say so where it matters.
 
 The last two pages work with Varial, xBull, Albedo, Hana and Rabet, and with a test wallet made in the browser. Before a wallet is asked
-to sign, the site reads the whole request and stops unless it holds exactly what the page said.
+to sign, the site reads the whole request and stops unless it holds exactly what the page said. So far the pages have been run from
+start to finish with the test wallet only.
 
 There is no server of ours, no account and no analytics.
+
+## On testnet
+
+| Contract | Address |
+| --- | --- |
+| Ratchet | [`CBWRRTGJ2WXCUHVJXS3QXUNTGY6BCW2I246CJBVRUYB6CIDFYEBSLGLV`](https://stellar.expert/explorer/testnet/contract/CBWRRTGJ2WXCUHVJXS3QXUNTGY6BCW2I246CJBVRUYB6CIDFYEBSLGLV) |
+| Practice vault | [`CBJ44ZITPBKQH7UIWR6ZVMRBJXB7Y27VQSUOKF75WIT24NRN5DRYN7A2`](https://stellar.expert/explorer/testnet/contract/CBJ44ZITPBKQH7UIWR6ZVMRBJXB7Y27VQSUOKF75WIT24NRN5DRYN7A2) |
+
+Both vaults, the practice one and the one the demo puts up for each visitor, run
+[our own code](contracts/demo-vault), with a hole in it on purpose. Addresses and wasm hashes are in
+[`deployments/testnet.json`](deployments/testnet.json), and the hash of a local build matches the contract on the ledger
+(`npm run test:demo` checks it first).
 
 ## How to run
 
@@ -131,9 +160,9 @@ npm run test:mainnet
 npm run test:demo
 ```
 
-`npm test` runs 31 tests with no network. One of them holds what the page says a cover is owed against what the
+`npm test` runs 32 tests with no network. One of them holds what the page says a cover is owed against what the
 contract paid in 533 cases from a random run, to the last unit. `test:mainnet` reads the real vaults and signs nothing.
-`test:demo` goes through the demo and the bot live on testnet with fresh wallets, about three minutes.
+`test:demo` goes through the demo and the bot live on testnet, both at once, with fresh wallets, about a minute and a half.
 
 The contracts, with Rust and [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30:
 

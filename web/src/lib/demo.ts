@@ -2,8 +2,8 @@
 // one of the savers has a cover. Every step is a real transaction, the coins are play money.
 import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk';
 import { coinsOf, fund, TESTNET, units } from './config';
-import { balance, buyCover, deposit, makeOffer, newVault, report, rob, settle, startCover, worth } from './ratchet';
-import type { Signer } from './soroban';
+import { balance, buyCover, deposit, getCover, makeOffer, newVault, report, rob, settle, startCover, worth } from './ratchet';
+import { ContractError, type Signer } from './soroban';
 
 export const DEPOSIT = 1_000;
 const BEHIND = 1_000;
@@ -15,6 +15,7 @@ const DAY = 86_400;
 export type Told = (label: string, hash: string) => void;
 const signer = (kp: Keypair): Signer => ({
   address: kp.publicKey(),
+  quiet: true,
   sign: async (txXdr, passphrase) => {
     const tx = TransactionBuilder.fromXDR(txXdr, passphrase);
     tx.sign(kp);
@@ -70,7 +71,12 @@ export class DemoRun {
       this.cover = cover.id;
       await pause(TESTNET.rules.wait + LEDGER);
     }
-    told('Cover starts', (await startCover(this.backer, this.cover)).hash);
+    // Anyone may start a cover, and the bot may have been first. Then it has started, and that is all that counts.
+    const started = await startCover(this.backer, this.cover).catch((e) => {
+      if (e instanceof ContractError && e.code === 9) return null;
+      throw e;
+    });
+    if (started) told('Cover starts', started.hash);
     // From here on only what the saver is paid matters, not what the faucet gave.
     const [covered, open] = await Promise.all([this.covered, this.open].map((w) => balance(TESTNET.coin, w.address)));
     this.had = { covered: coinsOf(covered), open: coinsOf(open) };
@@ -86,9 +92,14 @@ export class DemoRun {
   async pay(told: Told) {
     await pause(TESTNET.rules.confirm + LEDGER);
     const { hash, paid } = await settle(this.backer, this.cover);
-    if (paid === 0n) throw new Error('The number has not been down for long enough yet. Press again.');
-    told('Payment', hash);
-    return coinsOf(paid);
+    if (paid > 0n) {
+      told('Payment', hash);
+      return coinsOf(paid);
+    }
+    // Nothing left to pay: too early, or the bot has already sent it.
+    const before = (await getCover(this.cover))?.paid ?? 0n;
+    if (before === 0n) throw new Error('The number has not been down for long enough yet. Press again.');
+    return coinsOf(before);
   }
 
   /** What each saver has: the worth of the shares, and what arrived in the wallet since the cover began. */

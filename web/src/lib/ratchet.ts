@@ -69,6 +69,7 @@ async function send(signer: Signer, contract: string, fn: string, args: Arg[], a
   const asked: Call = { contract, fn, args: args.map(([v]) => v), inner: approves ?? [] };
   const guarded: Signer = {
     address: signer.address,
+    quiet: signer.quiet,
     sign: async (txXdr, passphrase) => {
       assertExactly(txXdr, passphrase, asked, approves !== undefined);
       const signed = await signer.sign(txXdr, passphrase);

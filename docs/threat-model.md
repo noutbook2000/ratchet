@@ -56,6 +56,12 @@ A backer names the vault, so a fake vault hurts only the backer who chose it. Ea
 | **A coin that lies about transfers,** or keeps a part of each | Nothing. The backer chooses the vault and with it the coin | Offers in such a coin can come up short, and they share the contract's balance of that coin | |
 | **The site or the wallet asks for something else** | The site reads the request before the wallet sees it, and again when it comes back: one call, these amounts, these addresses, a small network fee | A site other than this one may skip the check. Read what your wallet shows | `guard.test.ts` |
 
+## Found on testnet
+
+- **Two offers or two covers in the same ledger** want the same number, and the second transaction fails. Nothing moves and only the
+  network fee is spent. The site says so, and tries again by itself for its test wallet.
+- **The bot and a visitor press at the same time.** The second one finds the work done. No step pays or starts twice.
+
 ## Checked against itself
 
 The tests were tested: 30 mistakes were planted in the contract, one at a time, such as a wrong comparison, a missing signature or a payment

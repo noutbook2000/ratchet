@@ -2,7 +2,7 @@
 // site calls has to be there, with the same number and kinds of arguments, and every answer has to have
 // the fields the site reads. Needs `stellar contract build`.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { contract } from '@stellar/stellar-sdk';
 
@@ -28,5 +28,12 @@ test('every call the site makes is one the contract takes', { skip }, () => {
     const takes = spec.getFunc(fn).inputs.map((i) => String((i.type as unknown as { type?: string; switch?: unknown }).type ?? JSON.stringify(i.type)));
     assert.equal(takes.length, args.length, `${fn} takes ${takes.length} arguments, the site gives ${args.length}`);
     takes.forEach((t, i) => assert.ok(t.toLowerCase().includes(args[i]), `${fn}: argument ${i + 1} is ${t}, the site gives ${args[i]}`));
+  }
+});
+
+test('the site uses nothing that only Node has', () => {
+  for (const file of readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f))) {
+    const found = readFileSync(`src/${file}`, 'utf8').match(/\bBuffer\b|\bprocess\.|from 'node:/);
+    assert.equal(found, null, `${file} uses ${found?.[0]}`);
   }
 });

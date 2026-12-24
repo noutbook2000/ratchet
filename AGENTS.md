@@ -12,10 +12,10 @@ README explains the product; this file says how the code fits together and how t
 | contract wasm | repo root | `stellar contract build` (Stellar CLI 30; plain `cargo build` for wasm is refused by soroban-sdk 30) |
 | a real vault, on a local copy | repo root | `node scripts/mainnet-copy.mjs "$PWD/web" <vault> <file>`, then the command at the top of `contracts/ratchet/tests/mainnet_copy.rs` |
 | site, dev | `web/` | `npm ci && npm run dev` (Node 22.12+) |
-| site tests (31) | `web/` | `npm test` (needs the wasm: `stellar contract build` first) |
+| site tests (32) | `web/` | `npm test` (needs the wasm: `stellar contract build` first) |
 | site, type check and build | `web/` | `npm run build` (`tsc -b && vite build`) |
 | real vaults, read-only | `web/` | `npm run test:mainnet` (add `-- --save` to refresh `src/data/last-seen.json`) |
-| the demo and the bot, live on testnet | `web/` | `npm run test:demo` (about three minutes) |
+| the demo and the bot, live on testnet | `web/` | `npm run test:demo` (about a minute and a half) |
 | the bot | `web/` | `npm run keeper`, `-- --once` for one look, `-- --for 600` for ten minutes |
 | your own copy on testnet | repo root | `scripts/deploy-testnet.sh <stellar-cli identity>` |
 
@@ -64,4 +64,10 @@ docs/threat-model.md             threats, what stops each, what is left over
   `web/test/guard.test.ts`, and `contract.test.ts` holds its name and arguments against the built wasm.
 - **A number that couldn't be read is not a number.** The page shows the last one it knows, with its date, and says so.
 - **The waits on testnet are seconds.** Text on the site takes them from `deployments/testnet.json`, never from memory.
+- **Two offers in one ledger want the same number.** A transaction is written for the number it saw in the dry run, so the
+  second one fails and moves nothing. `invoke` tries again for wallets that sign without asking (`quiet`); other
+  wallets get a sentence that says so.
+- **The bot may always be first.** Any step open to everyone may be done by the time a visitor presses. `demo.ts` treats
+  that as done, not as a fault, and `test:demo` runs both at once to prove it.
+- **The site is not Node.** No `Buffer`, no `process`: `contract.test.ts` looks for them.
 - **Public RPCs turn away bursts.** Go through `Chain`, which keeps few requests in flight and takes turns.

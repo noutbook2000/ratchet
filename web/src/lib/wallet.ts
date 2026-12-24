@@ -48,6 +48,7 @@ function fromKeypair(kp: Keypair): Wallet {
     kind: 'test',
     name: 'Test wallet',
     address: kp.publicKey(),
+    quiet: true,
     sign: async (txXdr, passphrase) => {
       const tx = TransactionBuilder.fromXDR(txXdr, passphrase);
       tx.sign(kp);

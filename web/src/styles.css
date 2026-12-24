@@ -440,6 +440,13 @@ input[type='range']::-moz-range-thumb {
 .steps summary {
   cursor: pointer;
   font-weight: 650;
+  list-style: none;
+  text-decoration: underline;
+  text-decoration-thickness: 0.1em;
+  text-underline-offset: 0.25em;
+}
+.steps summary::-webkit-details-marker {
+  display: none;
 }
 .steps ol {
   padding-left: 1.3em;

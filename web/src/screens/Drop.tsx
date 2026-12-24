@@ -11,6 +11,9 @@ import { heightOf } from '../scene/size';
 
 type Step = 'whole' | 'falling' | 'lost' | 'rising' | 'covered' | 'biting' | 'held';
 
+/** How far above the middle of a car at 1.00 the rope is worn, and marked. */
+const WORN = 5.3;
+
 export function Drop() {
   const live = useAnswer(readYieldblox);
   const left = live.value ?? LAST_SEEN.yieldblox;
@@ -23,7 +26,7 @@ export function Drop() {
 
   const build = (s: Stage) => {
     stage.current = s;
-    s.room = (tall) => (tall ? { w: 7, h: 8, up: 0.5, side: -1.5 } : { w: 14, h: 10.4, up: 0.7, side: -4 });
+    s.room = (tall) => (tall ? { w: 7, h: 8.6, up: 1.55, side: -1.5 } : { w: 14, h: 10.4, up: 1.05, side: -4 });
     const x = s.view.tall ? 0 : 2.95;
     const l = (lift.current = s.addLift(x));
     s.addRails(l, heightOf(0.2), heightOf(1.7));
@@ -31,8 +34,11 @@ export function Drop() {
     const signs = marks.map((m) => s.addSign(m.toFixed(2), PAINT, 260));
     s.dark(heightOf(0.9), heightOf(0.42), 0.42);
     s.addFloor(heightOf(now.current.left));
-    s.layout = ({ view }) =>
+    const mark = s.addMark(l, WORN);
+    s.layout = ({ view }) => {
+      mark();
       marks.forEach((m, i) => signs[i].place(view.tall ? 0 : x + 4.4, heightOf(m), s.wallZ, view.tall ? 6 : 3.4, 1.05, view.tall ? 0 : -1));
+    };
     s.before = () => l.write(l.value.toFixed(4).replace(/^(\d\.\d\d)00$/, '$1'));
     l.hang(1, false);
     l.on.crash = () => {
@@ -48,7 +54,7 @@ export function Drop() {
     };
     l.on.arrive = () => set('covered');
   };
-  const cut = (at?: number, push = 1) => {
+  const cut = (at = WORN, push = 1) => {
     const { step, left, kept } = now.current;
     if (step !== 'whole' && step !== 'covered') return;
     set(step === 'whole' ? 'falling' : 'biting');
@@ -69,13 +75,14 @@ export function Drop() {
       build={build}
       className={`drop ${step}`}
       onSlash={(_, at, push) => cut(at, push)}
+      hint={step === 'whole' || step === 'covered' ? WORN : undefined}
       label="A lift car on a rope between two rails with teeth"
     >
       <div className="drop-words" aria-live="polite">
         {(step === 'whole' || step === 'falling') && (
           <>
             <h1>Cut the rope.</h1>
-            <p className="lead">A vault on Stellar hangs like this: one number, one rope. Swipe across it.</p>
+            <p className="lead">A vault on Stellar hangs like this: one number, one rope. Swipe across it, or just tap it.</p>
             <button className="btn" onClick={() => cut()}>
               Cut it
             </button>

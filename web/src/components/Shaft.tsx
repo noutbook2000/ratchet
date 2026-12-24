@@ -1,5 +1,6 @@
 // Puts the shaft on a page. The 3D part is loaded apart, so words and buttons are there before it.
 import { useEffect, useRef, useState } from 'react';
+import type { Lift } from '../scene/lift';
 import type { Stage } from '../scene/stage';
 
 type Props = {
@@ -9,6 +10,8 @@ type Props = {
   children?: React.ReactNode;
   /** The rope was crossed by a finger or a mouse, at this height in the shaft. */
   onSlash?: (lift: number, at: number, push: number) => void;
+  /** Until somebody cuts the first rope, the blade shows how at this height, every few seconds. */
+  hint?: number;
   /** Something is being pulled up or down: the height in the shaft under the hand. */
   onPull?: (at: number) => void;
   label: string;
@@ -22,7 +25,7 @@ const ROOMS = {
   white: { ...PARTS, wall: '#f3f4ee', ink: '#161d18', metal: 0.5 },
 };
 
-export function Shaft({ build, className = '', children, onSlash, onPull, label, room = 'green' }: Props) {
+export function Shaft({ build, className = '', children, onSlash, hint, onPull, label, room = 'green' }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const blade = useRef<SVGPolygonElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -99,6 +102,55 @@ export function Shaft({ build, className = '', children, onSlash, onPull, label,
     const mid = { x: a.x + (b.x - a.x) * 0.8, y: a.y + (b.y - a.y) * 0.8 };
     blade.current.setAttribute('points', `${a.x},${a.y} ${mid.x + nx},${mid.y + ny} ${b.x},${b.y} ${mid.x - nx},${mid.y - ny}`);
   };
+  /** Swings the blade across a rope by itself. `then` runs when it gets to the rope. */
+  const swing = (l: Lift, at: number, push: number, then: () => void) => {
+    const s = stage.current;
+    if (!s) return;
+    const start = performance.now();
+    let through = false;
+    const go = (t: number) => {
+      const k = Math.min(1, Math.max(0, (t - start) / 210));
+      const r = s.canvas.getBoundingClientRect();
+      const p = s.over(l.x + push * (k * 5 - 2.5) * l.scale, at + (0.3 - k * 0.6) * l.scale);
+      trail.current = [...trail.current, { x: p.x - r.left, y: p.y - r.top, t }].slice(-9);
+      draw();
+      if (k >= 0.5 && !through) {
+        through = true;
+        then();
+      }
+      if (k < 1 && stage.current === s) requestAnimationFrame(go);
+    };
+    trail.current = [];
+    requestAnimationFrame(go);
+  };
+  useEffect(() => {
+    if (hint === undefined || state !== 'there' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const show = () => {
+      const s = stage.current;
+      if (!s || down.current || document.hidden || s.canvas.getBoundingClientRect().bottom < innerHeight * 0.4) return;
+      swing(s.lifts[0], hint, 1, () => {
+        s.lifts[0].pluck(hint, 1);
+        s.wake(1.4);
+      });
+    };
+    const first = setTimeout(show, 1300);
+    const again = setInterval(show, 4600);
+    return () => {
+      clearTimeout(first);
+      clearInterval(again);
+    };
+  }, [hint, state]);
+  /** A tap in the shaft above the car is a cut too. */
+  const tap = (e: React.MouseEvent) => {
+    const s = stage.current;
+    if (!s || !slash.current || (e.target as HTMLElement).closest('a, button, input, select, p, h1, h2')) return;
+    const p = s.under(e.clientX, e.clientY);
+    s.lifts.forEach((l, i) => {
+      if (l.mode !== 'hang' || Math.abs(p.x - l.x) > 2.5 * l.scale || p.y < l.at + 2.2 * l.scale) return;
+      const push = p.x > l.x ? -1 : 1;
+      swing(l, p.y, push, () => slash.current?.(i, p.y, push));
+    });
+  };
   useEffect(() => {
     const fade = setInterval(() => {
       if (!trail.current.length) return;
@@ -120,6 +172,7 @@ export function Shaft({ build, className = '', children, onSlash, onPull, label,
         trail.current = [{ x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }];
       }}
       onPointerMove={move}
+      onClick={tap}
       onPointerUp={() => (down.current = false)}
       onPointerLeave={() => (down.current = false)}
       onPointerCancel={() => (down.current = false)}

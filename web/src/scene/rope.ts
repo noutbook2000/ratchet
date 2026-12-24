@@ -183,6 +183,28 @@ class Chain {
   }
 }
 
+/** Where the rope is worn: yarns that have let go already. */
+function loose(material: THREE.Material, radius: number) {
+  const g = new THREE.Group();
+  for (let i = 0; i < 13; i++) {
+    const luck = (n: number) => Math.abs(Math.sin((i + 1) * n) * 43758.5453) % 1;
+    const a = i * 2.4;
+    const [x, z] = [Math.cos(a), Math.sin(a)];
+    const [long, up] = [0.12 + luck(12.9) * 0.17, luck(4.1) > 0.45 ? 1 : -1];
+    const y = (luck(7.7) - 0.5) * 0.16;
+    const way = [
+      [radius * 0.7, 0],
+      [radius * 1.5, 0.35],
+      [radius * 1.5 + long * 0.6, 0.7],
+      [radius * 1.5 + long, 0.55 + luck(3.3) * 0.5],
+    ].map(([out, rise]) => new THREE.Vector3(x * out, y + rise * long * up, z * out));
+    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(way), 8, 0.011, 5), material);
+    m.castShadow = true;
+    g.add(m);
+  }
+  return g;
+}
+
 /** How far above the pin the straight rope begins: below that it is a loop. */
 export const LOOP = 0.66;
 /** The end of the rope: a loop around the pin with an iron eye in it, and a neck bound with twine. */
@@ -233,6 +255,12 @@ export class Rope {
   private lower: Chain | null = null;
   private whole: Twine | null = null;
   private long = 0;
+  /** How far above its lower end it is worn, if it is. */
+  worn: number | null = null;
+  private laid: number | null = null;
+  private yarns: THREE.Group;
+  /** A blow that did not cut it: where, which way, and how long ago. */
+  private blow: { at: number; push: number; age: number } | null = null;
   cut = false;
   constructor(
     color: string,
@@ -244,7 +272,9 @@ export class Rope {
     this.material = patch(new THREE.MeshStandardMaterial({ map: yarns(color, dark), roughness: 0.78, vertexColors: true }));
     this.twine = patch(new THREE.MeshStandardMaterial({ color: '#2a241a', roughness: 0.8 }));
     this.end = loopEnd(this.material, iron, this.twine, radius);
-    this.group.add(this.end);
+    this.yarns = loose(patch(new THREE.MeshStandardMaterial({ color, roughness: 0.8 })), radius);
+    this.yarns.visible = false;
+    this.group.add(this.end, this.yarns);
   }
   private clear() {
     for (const m of [this.upper?.twine.mesh, this.lower?.twine.mesh, this.whole?.mesh]) {
@@ -253,6 +283,14 @@ export class Rope {
       m.geometry.dispose();
     }
     this.upper = this.lower = this.whole = null;
+    this.laid = null;
+    this.yarns.visible = false;
+  }
+  pluck(at: number, push: number) {
+    this.blow = { at, push, age: 0 };
+  }
+  hum(dt: number) {
+    if (this.blow && (this.blow.age += dt) > 0.9) this.blow = { ...this.blow, push: 0 };
   }
   /** Straight and tight, from the car to somewhere above the picture. */
   tight(from: THREE.Vector3, to: THREE.Vector3) {
@@ -263,10 +301,26 @@ export class Rope {
       this.clear();
       const rings = Math.max(8, Math.round(long / (this.radius * 2 * PITCH)) * 14);
       this.whole = new Twine(rings, this.radius, this.material);
-      this.whole.lay((i, out) => out.set(0, (i / (rings - 1)) * long, 0));
       this.long = long;
       this.group.add(this.whole.mesh);
     }
+    const { worn, blow, whole } = this;
+    if (blow || this.laid === null || Math.abs(this.laid - (worn ?? 0)) > 0.01) {
+      // A rope that is hit bends where it was hit, and hums.
+      const swing = blow ? blow.push * 0.17 * Math.exp(-blow.age * 5.5) * Math.sin(blow.age * 62) : 0;
+      const bend = (y: number) => (blow ? swing * Math.min(1, y / blow.at, (this.long - y) / (this.long - blow.at) + 0.3) : 0);
+      whole.lay(
+        (i, out) => {
+          const y = (i / (whole.rings - 1)) * this.long;
+          out.set(bend(y), y, 0);
+        },
+        (i) => (worn === null ? 1 : 1 + 0.75 * Math.exp(-((((i / (whole.rings - 1)) * this.long - worn) / 0.13) ** 2))),
+      );
+      this.laid = worn ?? 0;
+      this.yarns.visible = worn !== null;
+      if (worn !== null) this.yarns.position.set(from.x + bend(worn), from.y + worn, from.z);
+      if (blow?.push === 0) this.blow = null;
+    } else if (worn !== null) this.yarns.position.set(from.x, from.y + worn, from.z);
     this.whole.mesh.position.copy(from);
     this.whole.mesh.scale.set(1, long / this.long, 1);
     this.whole.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());

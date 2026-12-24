@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CAR, Lift, TRACK, type LiftSize, type Palette } from './lift';
 import { Rails } from './rails';
+import { cutHere, MARK } from './cuthere';
 import { Sign } from './paint';
 
 export type Dark = { from: number; to: number; least: number };
@@ -201,6 +202,18 @@ export class Stage {
     this.signs.push(s);
     this.scene.add(s.mesh);
     return s;
+  }
+  /** Shows where to cut the rope of a lift: painted on the wall behind it, and worn thin at that height. */
+  addMark(l: Lift, at: number) {
+    const mesh = cutHere(this.palette.paint, this.patch);
+    this.scene.add(mesh);
+    l.wear(at);
+    // The wall is further away than the rope, so the paint has to be moved to look level with it.
+    return () => {
+      const grow = this.wallGrow;
+      mesh.position.set(this.side + (l.x - this.side) * grow, this.up + (at - this.up) * grow + (MARK.line - MARK.h / 2) * grow, this.wallZ);
+      mesh.scale.setScalar(grow);
+    };
   }
   /** A floor for cars to land on, under a car whose middle is at this height. It can begin further right. */
   addFloor(y: number, scale = 1, from = -80) {
@@ -414,7 +427,10 @@ export class Stage {
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
-      for (const x of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) x.dispose();
+      for (const x of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) {
+        (x as THREE.MeshStandardMaterial).map?.dispose();
+        x.dispose();
+      }
     });
     this.scene.environment?.dispose();
     this.renderer.dispose();

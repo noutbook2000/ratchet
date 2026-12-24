@@ -281,6 +281,17 @@ export class Lift {
     this.mode = 'pull';
     this.to = this.high(value);
   }
+  /** The rope is worn thin at this height in the world, with the car at 1.00. */
+  wear(at: number) {
+    this.wornAt = at / this.scale;
+  }
+  private wornAt: number | null = null;
+  /** The rope is hit at this height in the world and does not give. */
+  pluck(at: number, push: number) {
+    if (this.mode !== 'hang') return;
+    this.rope.pluck(at / this.scale - this.hitch().y, push);
+    this.leanSpeed += push * 0.12;
+  }
   /** Gives the car a push. */
   sway(push: number) {
     this.leanSpeed += push;
@@ -334,6 +345,7 @@ export class Lift {
     this.bow += this.bowSpeed * dt;
     this.coverIn = Math.max(0, this.coverIn - dt * 1.9);
 
+    this.rope.hum(dt);
     this.joltAt += dt;
     const shake = this.jolt * Math.exp(-this.joltAt * 7) * Math.sin(this.joltAt * 34);
     this.leanSpeed += ((this.bent - this.lean) * 90 - this.leanSpeed * 7) * dt;
@@ -368,8 +380,10 @@ export class Lift {
     this.rope.end.rotation.z = -this.tip;
   }
   draw() {
-    if (this.rope.cut) this.rope.draw();
-    else this.rope.tight(this.hitch(), this.above());
+    if (this.rope.cut) return this.rope.draw();
+    // What is worn is a piece of the rope: it goes up and down with the car.
+    this.rope.worn = this.wornAt === null ? null : this.wornAt - this.hitch(0).y;
+    this.rope.tight(this.hitch(), this.above());
   }
   dispose() {
     this.rope.dispose();

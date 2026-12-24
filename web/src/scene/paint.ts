@@ -1,7 +1,7 @@
 // Words and numbers painted onto things: a canvas per phrase, used as a texture.
 import * as THREE from 'three';
 
-const FACE = "900 {}px 'Anybody Variable'";
+export const FACE = "900 {}px 'Anybody Variable'";
 let ready: Promise<unknown> | null = null;
 /** The letters have to be there before they can be painted. */
 export const lettersReady = () =>

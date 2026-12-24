@@ -599,11 +599,30 @@ fn balanced(w: &World) {
     assert_eq!(w.vault.balance(&w.r.address), shares);
 }
 
+/// What is known just before `settle`, for the site's own arithmetic to be held against. Nothing when the
+/// vault has moved since it was last seen, or can't hand its shares over.
+fn case(w: &World, cover: u64) -> Option<std::string::String> {
+    let c = w.r.try_get_cover(&cover).ok()?.ok()?;
+    let v = w.r.watching(&w.vault.address)?;
+    let frozen = w.e.as_contract(&w.vault.address, || w.e.storage().instance().get(&V::Frozen).unwrap_or(false));
+    if c.start == 0 || frozen || v.price != w.vault.convert_to_assets(&UNIT) {
+        return None;
+    }
+    Some(std::format!(
+        "\"now\":{},\"fee\":{},\"c\":[{:?},{:?},{:?},{:?},{:?},{:?}],\"w\":[{:?},{:?},{:?},{:?},{:?},{}]",
+        w.e.ledger().timestamp(), w.r.get_offer(&c.offer).fee_bps,
+        std::format!("{}", c.shares), std::format!("{}", c.start), std::format!("{}", c.end),
+        std::format!("{}", c.floor), std::format!("{}", c.limit), std::format!("{}", c.fee_from),
+        std::format!("{}", v.price), std::format!("{}", v.began), std::format!("{}", v.confirmed),
+        std::format!("{}", v.trying_since), std::format!("{}", v.trying), v.slipping,
+    ))
+}
+
 #[test]
 fn whatever_happens_nothing_is_lost_or_made() {
     let from_env = |name| std::env::var(name).ok().and_then(|r| r.parse().ok());
     let (runs, first_seed) = (from_env("RUNS").unwrap_or(30_u64), from_env("SEED").unwrap_or(1_u64));
-    let (mut paid, mut started) = (0, 0);
+    let (mut paid, mut started, mut cases) = (0, 0, std::vec::Vec::new());
     for seed in first_seed..first_seed + runs {
         let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let mut dice = |n: u64| {
@@ -638,7 +657,9 @@ fn whatever_happens_nothing_is_lost_or_made() {
                 6 => (1..=covers).for_each(|c| {
                     let had = w.coins(&w.saver);
                     let due = w.r.due(&w.saver, &w.coin.address);
+                    let before = case(&w, c);
                     if let Ok(Ok(p)) = w.r.try_settle(&c) {
+                        cases.extend(before.map(|b| std::format!("{{{b},\"paid\":\"{p}\"}}")));
                         assert_eq!(w.coins(&w.saver) - had + w.r.due(&w.saver, &w.coin.address) - due, p);
                         paid += (p > 0) as u64;
                     }
@@ -658,6 +679,9 @@ fn whatever_happens_nothing_is_lost_or_made() {
             }
             balanced(&w);
         }
+    }
+    if let Ok(path) = std::env::var("CASES") {
+        std::fs::write(path, std::format!("[\n{}\n]\n", cases.join(",\n"))).unwrap();
     }
     assert!(paid > runs / 5 && started > runs / 10, "{paid} payments, {started} starts: the dice never got to the point");
 }

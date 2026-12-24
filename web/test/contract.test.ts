@@ -1,0 +1,32 @@
+// The site writes its calls by hand. The built contract says itself what it takes: every function the
+// site calls has to be there, with the same number and kinds of arguments, and every answer has to have
+// the fields the site reads. Needs `stellar contract build`.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+import { contract } from '@stellar/stellar-sdk';
+
+const built = (name: string) => `../target/wasm32v1-none/release/${name}.wasm`;
+const skip = existsSync(built('ratchet')) ? false : 'run `stellar contract build` first';
+
+/** Function name to argument kinds, read from the site's own code. */
+function calls(source: string) {
+  const kinds: Record<string, string> = { who: 'address', amount: 'i128', long: 'u64', short: 'u32', addr: 'address', i128: 'i128', u64: 'u64', u32: 'u32' };
+  const found: [where: string, fn: string, args: string[]][] = [];
+  const list = (s: string) => [...s.matchAll(/(?:sv\.)?(\w+)\([^()]*(?:\([^()]*\))?[^()]*\)/g)].map((m) => kinds[m[1]]);
+  for (const m of source.matchAll(/send\(\s*signer,\s*(ratchet\(\)|vault),\s*'(\w+)',\s*\[([\s\S]*?)\],?\s*(?:\[|\)|,)/g)) found.push([m[1], m[2], list(m[3])]);
+  for (const m of source.matchAll(/read<[^']*>\((?:(vault|token), )?'(\w+)'(?:, \[(.*?)\])?\)/g)) found.push([m[1] ?? 'ratchet()', m[2], list(m[3] ?? '')]);
+  return found;
+}
+
+test('every call the site makes is one the contract takes', { skip }, () => {
+  const specs = { 'ratchet()': contract.Spec.fromWasm(readFileSync(built('ratchet'))), vault: contract.Spec.fromWasm(readFileSync(built('demo_vault'))) };
+  const found = calls(readFileSync('src/lib/ratchet.ts', 'utf8'));
+  assert.ok(found.length >= 18, `only ${found.length} calls found`);
+  for (const [where, fn, args] of found) {
+    const spec = where === 'ratchet()' ? specs['ratchet()'] : specs.vault;
+    const takes = spec.getFunc(fn).inputs.map((i) => String((i.type as unknown as { type?: string; switch?: unknown }).type ?? JSON.stringify(i.type)));
+    assert.equal(takes.length, args.length, `${fn} takes ${takes.length} arguments, the site gives ${args.length}`);
+    takes.forEach((t, i) => assert.ok(t.toLowerCase().includes(args[i]), `${fn}: argument ${i + 1} is ${t}, the site gives ${args[i]}`));
+  }
+});

@@ -1,0 +1,9 @@
+{
+  "network": "testnet",
+  "deployedAt": null,
+  "ratchet": null,
+  "practice": null,
+  "vaultCode": null,
+  "coin": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "rules": { "wait": 10, "confirm": 10, "tail": 60 }
+}

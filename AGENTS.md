@@ -40,7 +40,9 @@ web/src/lib/vaults.ts            the five known vaults and how to read any other
 web/src/lib/cover.ts             what a fall costs with and without a cover, for Home and Check
 web/src/lib/demo.ts              one run of the demo: two savers, a backer, a thief
 web/src/lib/soroban.ts           simulate, sign, send, poll; takes turns between public RPCs
-web/src/components/Wheel.tsx     the ratchet wheel: one tooth is 0.01 of the vault's number
+web/src/scene/                   the lift, drawn with three.js: lift.ts the car, spring and rails, rope.ts the rope,
+                                 stage.ts light and camera, weights.ts a backer's money. One tooth is 0.01
+web/src/components/Shaft.tsx     puts a scene on a page: loads three.js late, and the page works without it
 web/src/screens/                 Home, Check (#/check), Demo (#/demo), Covers (#/covers), Back (#/back)
 web/keeper/                      the bot: round.ts is one look at everything, main.ts its wallet and clock
 web/test/                        the tests; live-*.ts talk to a network

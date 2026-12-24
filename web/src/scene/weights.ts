@@ -1,0 +1,96 @@
+// A backer's money as a pile of iron plates: one for every thousand, thinner ones for hundreds, tens and ones.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { Sign } from './paint';
+
+const SIZES = [
+  { of: 100_000, w: 6.2, h: 1.25 },
+  { of: 10_000, w: 5.7, h: 1.05 },
+  { of: 1_000, w: 5.1, h: 0.86 },
+  { of: 100, w: 4.2, h: 0.62 },
+  { of: 10, w: 3.4, h: 0.46 },
+  { of: 1, w: 2.7, h: 0.36 },
+];
+const GAP = 0.035;
+type Plate = { group: THREE.Group; sign: Sign; of: number; h: number; y: number; goal: number; speed: number; still: boolean };
+
+export class Weights {
+  readonly group = new THREE.Group();
+  private plates: Plate[] = [];
+  private iron: THREE.Material;
+  private shapes = new Map<number, THREE.BufferGeometry>();
+  /** The height of the whole pile. */
+  high = 0;
+  /** A plate has landed, with this much force. */
+  onLand: (y: number, force: number) => void = () => {};
+  constructor(
+    private patch: <M extends THREE.Material>(m: M) => M,
+    ink: string,
+    private paint: string,
+  ) {
+    this.iron = patch(new THREE.MeshPhysicalMaterial({ color: ink, roughness: 0.45, metalness: 0.2, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
+  }
+  /** Puts plates on or takes them off until the pile is worth this much. */
+  pile(amount: number) {
+    let rest = Math.max(0, Math.min(999_999, Math.floor(amount || 0)));
+    const want = SIZES.flatMap((s) => {
+      const n = Math.floor(rest / s.of);
+      rest -= n * s.of;
+      return Array.from({ length: n }, () => s);
+    });
+    const kept: Plate[] = [];
+    let y = 0;
+    let wait = 0;
+    const old = [...this.plates];
+    for (const s of want) {
+      const i = old.findIndex((p) => p.of === s.of);
+      const p = i >= 0 ? old.splice(i, 1)[0] : this.make(s, Math.max(y, this.high) + 6 + wait++ * 1.6);
+      p.goal = y + s.h / 2;
+      p.still = false;
+      y += s.h + GAP;
+      kept.push(p);
+    }
+    for (const p of old) {
+      this.group.remove(p.group);
+      p.sign.dispose();
+    }
+    this.plates = kept;
+    this.high = y;
+  }
+  private make(s: (typeof SIZES)[number], y: number): Plate {
+    const group = new THREE.Group();
+    let shape = this.shapes.get(s.of);
+    if (!shape) this.shapes.set(s.of, (shape = new RoundedBoxGeometry(s.w, s.h, 2.3, 4, Math.min(0.14, s.h * 0.3))));
+    const mesh = new THREE.Mesh(shape, this.iron);
+    mesh.castShadow = mesh.receiveShadow = true;
+    const sign = new Sign(s.of.toLocaleString('en-US'), this.paint, 200, this.patch);
+    sign.place(0, 0, 1.162, s.w * 0.7, s.h * 0.78);
+    group.add(mesh, sign.mesh);
+    group.position.y = y;
+    group.rotation.y = (Math.random() - 0.5) * 0.07;
+    this.group.add(group);
+    return { group, sign, of: s.of, h: s.h, y, goal: y, speed: 0, still: false };
+  }
+  step(dt: number) {
+    let busy = false;
+    for (const p of this.plates) {
+      if (p.still) continue;
+      busy = true;
+      if (p.y < p.goal) p.y += (p.goal - p.y) * (1 - Math.exp(-dt * 18));
+      p.speed -= 30 * dt;
+      const next = p.y + p.speed * dt;
+      if (next <= p.goal) {
+        const force = -p.speed;
+        p.y = Math.abs(p.goal - p.y) < 0.2 || next > p.goal - 0.6 ? p.goal : p.y;
+        if (force > 3) this.onLand(p.goal, force);
+        p.speed = force > 4 ? force * 0.12 : 0;
+        if (p.speed === 0 && Math.abs(p.y - p.goal) < 0.01) {
+          p.y = p.goal;
+          p.still = true;
+        }
+      } else p.y = next;
+      p.group.position.y = p.y;
+    }
+    return busy;
+  }
+}

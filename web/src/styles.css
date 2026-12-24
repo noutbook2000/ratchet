@@ -1,4 +1,4 @@
-/* Three flat colours, one shape. Black is the vault, white is the cover, green is the ground. */
+/* Green is the vault, white is the cover, yellow is the rope it hangs on. Everything else is iron. */
 :root {
   --green: #1fc46b;
   --ink: #0b0f0c;
@@ -12,7 +12,7 @@
   margin: 0;
 }
 html {
-  background: var(--green);
+  background: #1bb05d;
   color: var(--ink);
   font: 500 clamp(1.05rem, 0.9rem + 0.45vw, 1.35rem) / 1.4 var(--text);
   -webkit-text-size-adjust: 100%;
@@ -52,8 +52,9 @@ ul {
   z-index: 5;
   inset: 0 0 auto;
   display: flex;
-  gap: clamp(0.9rem, 2.2vw, 2.2rem);
+  gap: clamp(0.7rem, 1.65vw, 1.7rem);
   padding: 1.1rem var(--pad);
+  font-size: clamp(0.86rem, 1.22vw, 1.15rem);
   font-weight: 650;
 }
 .top a {
@@ -107,223 +108,6 @@ ul {
   gap: 0.5rem 0.4rem;
 }
 
-/* The wheel */
-.wheel {
-  display: block;
-  overflow: visible;
-}
-.wheel .disc {
-  fill: var(--ink);
-}
-.wheel .hole {
-  fill: var(--ground, var(--green));
-}
-.wheel text {
-  fill: var(--ground, var(--green));
-  font: 800 74px var(--display);
-  font-variant-numeric: tabular-nums;
-}
-.wheel .notch {
-  fill: var(--ground, var(--green));
-}
-.wheel .pawl {
-  fill: var(--paper);
-}
-.pawl-swing {
-  transform-origin: -1035px 1000px;
-  transition:
-    transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1),
-    opacity 0.2s;
-}
-.pawl.short {
-  display: none;
-}
-.loose .pawl-swing {
-  transform: rotate(-24deg);
-  opacity: 0;
-}
-
-/* Home, screen by screen */
-.home section {
-  position: relative;
-  min-height: 100svh;
-}
-.hero {
-  overflow: clip;
-  display: grid;
-  align-items: end;
-  padding: 5.5rem var(--pad) var(--pad);
-}
-.hero-wheel {
-  position: absolute;
-  height: 178vh;
-  top: -39vh;
-  left: 46vw;
-}
-.hero-words {
-  position: relative;
-  width: 45vw;
-  display: grid;
-  gap: 1.6rem;
-}
-.hero h1 {
-  display: grid;
-  font-size: clamp(2.4rem, 5vw, 5.6rem);
-}
-.hero h1 .figure {
-  font-size: 2.35em;
-  line-height: 0.95;
-  margin-left: -0.04em;
-}
-.story-stage {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  overflow: clip;
-}
-.story-wheel {
-  position: absolute;
-  height: 178vh;
-  top: -39vh;
-  left: 46vw;
-}
-.story-words {
-  position: absolute;
-  left: var(--pad);
-  bottom: var(--pad);
-  width: 42vw;
-  display: grid;
-  gap: 1.4rem;
-  opacity: 0;
-  transform: translateY(1.5rem);
-  transition:
-    opacity 0.25s,
-    transform 0.4s;
-}
-.story-words.on {
-  opacity: 1;
-  transform: none;
-}
-.vaults {
-  background: var(--ink);
-  color: var(--paper);
-  padding: 6rem var(--pad) var(--pad);
-  display: grid;
-  align-content: space-between;
-  gap: 2rem;
-}
-.vaults h2 {
-  display: grid;
-}
-.vaults h2 .figure {
-  color: var(--green);
-  font-size: clamp(3rem, 10.5vw, 11.5rem);
-  line-height: 0.95;
-}
-.vaults ul {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 1rem;
-}
-.vaults li a {
-  display: grid;
-  text-decoration: none;
-  font-weight: 650;
-}
-.vaults li .figure {
-  font-size: clamp(1.8rem, 3.1vw, 3.3rem);
-  line-height: 1.1;
-}
-.vaults li a:hover .figure {
-  color: var(--green);
-}
-/* Each side is filled as high as what is left of the deposit. */
-.savers {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: end;
-}
-.saver {
-  display: grid;
-  align-content: end;
-  gap: 1rem;
-  height: calc(100svh * var(--left));
-  padding: var(--pad);
-}
-.saver .figure {
-  font-size: clamp(3rem, 9.4vw, 10.5rem);
-  line-height: 0.9;
-}
-.saver.open {
-  background: var(--ink);
-  color: var(--green);
-}
-.saver.covered {
-  background: var(--paper);
-}
-.limits {
-  padding: 6rem var(--pad) var(--pad);
-  display: grid;
-  align-content: space-between;
-  gap: 2rem;
-}
-.limits ul {
-  display: grid;
-  gap: 1.1em;
-  max-width: 26em;
-  font-size: clamp(1.3rem, 2.3vw, 2.3rem);
-  line-height: 1.22;
-}
-.ends {
-  display: flex;
-  gap: 2rem;
-  font-weight: 650;
-}
-
-/* Words on the left, the wheel on the right */
-.desk {
-  position: relative;
-  min-height: 100svh;
-  overflow: clip;
-  padding: 5.5rem var(--pad) var(--pad);
-  display: grid;
-  align-items: end;
-}
-.desk > .wheel {
-  position: absolute;
-  height: 178vh;
-  top: calc(50svh - 89vh);
-  left: 52vw;
-}
-.desk-words {
-  position: relative;
-  width: 48vw;
-  display: grid;
-  gap: 1.3rem;
-}
-.desk h1 .figure {
-  display: block;
-  font-size: 1.7em;
-  line-height: 0.95;
-}
-.pair {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem 2.4rem;
-}
-.pair p {
-  display: grid;
-}
-.pair .figure {
-  font-size: clamp(1.9rem, 3.4vw, 3.6rem);
-  line-height: 1.05;
-}
-.pair .won {
-  background: var(--paper);
-  margin: -0.5rem -0.9rem;
-  padding: 0.5rem 0.9rem;
-}
-
 /* Things to fill in */
 label {
   display: grid;
@@ -351,7 +135,7 @@ input[type='range']::-webkit-slider-thumb {
   appearance: none;
   width: 2rem;
   height: 2.6rem;
-  background: var(--paper);
+  background: var(--green);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 input[type='range']::-moz-range-thumb {
@@ -359,7 +143,7 @@ input[type='range']::-moz-range-thumb {
   height: 2.6rem;
   border: 0;
   border-radius: 0;
-  background: var(--paper);
+  background: var(--green);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 .fields {
@@ -398,42 +182,6 @@ input[type='range']::-moz-range-thumb {
   max-width: 34em;
 }
 
-/* The demo: two savers, one above the other */
-.demo {
-  display: grid;
-  grid-template-columns: 38vw 1fr;
-  min-height: 100svh;
-}
-.demo-words {
-  display: grid;
-  align-content: end;
-  gap: 1.3rem;
-  padding: 5.5rem 0 var(--pad) var(--pad);
-}
-.lane {
-  position: relative;
-  height: 50svh;
-  overflow: clip;
-}
-.lane .wheel {
-  position: absolute;
-  height: 150vh;
-  top: calc(25svh - 75vh);
-  left: 26vw;
-}
-.lane p {
-  position: absolute;
-  top: 50%;
-  right: calc(62vw - 33.5vw);
-  transform: translateY(-50%);
-  text-align: right;
-  font-weight: 650;
-}
-.lane .figure {
-  display: block;
-  font-size: clamp(2rem, 4.6vw, 5rem);
-  line-height: 1;
-}
 .steps {
   font-size: 0.95rem;
 }
@@ -448,45 +196,323 @@ input[type='range']::-moz-range-thumb {
 .steps summary::-webkit-details-marker {
   display: none;
 }
+.steps[open] {
+  padding: 1rem 1.2rem;
+  margin: 0 -1.2rem -1rem;
+  background: #0b0f0c;
+}
 .steps ol {
+  margin-top: 0.6rem;
   padding-left: 1.3em;
 }
 
-/* Your covers, your offers */
-.book {
-  min-height: 100svh;
-  padding: 6.5rem var(--pad) var(--pad);
+/* The shaft: a 3D picture that fills the screen, with words laid over it */
+.shaft {
+  --room: #1bb05d;
+  position: relative;
+  height: 100svh;
+  min-height: 30rem;
+  overflow: hidden;
+  background: var(--room);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.shaft.black {
+  --room: #0b0f0c;
+  color: var(--paper);
+}
+.shaft.white {
+  --room: #f5f3e7;
+}
+.shaft canvas,
+.shaft .blade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.shaft canvas {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.shaft.there canvas {
+  opacity: 1;
+}
+.blade {
+  pointer-events: none;
+}
+.blade polygon {
+  fill: var(--paper);
+}
+.cuttable {
+  cursor: crosshair;
+}
+
+/* What the picture says, for those who cannot see it, and for devices that cannot draw it */
+.instead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.none .instead {
+  position: absolute;
+  right: var(--pad);
+  top: 40%;
+  width: 40vw;
+  height: auto;
+  clip-path: none;
+  font: 800 clamp(1.5rem, 3vw, 3rem) / 1.2 var(--display);
+}
+
+/* Cut the rope */
+.drop-words {
+  position: absolute;
+  left: var(--pad);
+  bottom: clamp(1.6rem, 6vh, 4rem);
+  width: min(31rem, 36vw);
+  transition: color 0.3s;
+}
+.drop-words h1 {
+  font-size: clamp(2.6rem, 5.6vw, 6rem);
+  line-height: 0.92;
+}
+.drop-words .lead {
+  margin: 1.1rem 0 1.5rem;
+}
+.drop.falling .drop-words,
+.drop.lost .drop-words {
+  color: var(--paper);
+}
+
+/* The parts, close up */
+.works {
+  height: 460vh;
+  background: #0b0f0c;
+}
+.works-stage {
+  position: sticky;
+  top: 0;
+}
+.works-words {
+  position: absolute;
+  right: var(--pad);
+  bottom: clamp(1.6rem, 6vh, 4rem);
+  width: 40vw;
   display: grid;
-  align-content: start;
-  gap: 3rem;
+  gap: 1.2rem;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s;
 }
-.book > * {
-  width: 54vw;
+.works-words.on {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.4s 0.15s;
 }
-.book > .wheel {
-  position: fixed;
-  width: auto;
-  height: 178vh;
-  top: calc(50vh - 89vh);
-  left: 60vw;
+
+/* Five vaults on five ropes */
+.hanging-words {
+  position: absolute;
+  top: clamp(2.2rem, 7vh, 7rem);
+  left: var(--pad);
+  right: var(--pad);
+  display: grid;
+  gap: 1.2rem;
+  pointer-events: none;
 }
-.book h2 {
-  font-size: clamp(1.7rem, 2.8vw, 2.8rem);
+.hanging-words h2 .figure {
+  font-size: 1.75em;
+  line-height: 0.95;
 }
-.task {
+.hanging-why {
+  position: absolute;
+  left: var(--pad);
+  bottom: clamp(1.1rem, 4vh, 4rem);
+}
+.hanging-link {
+  position: absolute;
+  color: transparent;
+  overflow: hidden;
+}
+
+/* What it will not do: said as loudly as the rest */
+.ends {
+  display: flex;
+  gap: 2rem;
+  font-weight: 650;
+}
+.limits {
+  min-height: 100svh;
+  padding: 6rem var(--pad) var(--pad);
+  display: grid;
+  align-content: space-between;
+  gap: 2.4rem;
+  background: var(--green);
+}
+.limits h2 {
+  font: 650 1em / 1.3 var(--text);
+  letter-spacing: 0;
+}
+.limits dl {
+  display: grid;
+  gap: clamp(1.2rem, 4vh, 2.6rem);
+}
+.limits dl > div {
+  display: grid;
+  grid-template-columns: 62vw 1fr;
+  align-items: end;
+  gap: 2vw;
+}
+.limits dt {
+  font: 900 clamp(2.4rem, 5.5vw, 6.4rem) / 0.86 var(--display);
+  letter-spacing: -0.035em;
+}
+.limits dd {
+  margin: 0;
+}
+
+/* One vault, pulled down by hand */
+.pull {
+  min-height: 44rem;
+}
+.pull.pullable {
+  cursor: grab;
+}
+.pull.pullable:active {
+  cursor: grabbing;
+}
+.pull-words {
+  position: absolute;
+  left: var(--pad);
+  bottom: clamp(1.6rem, 6vh, 4rem);
+  width: 42vw;
   display: grid;
   gap: 1.1rem;
 }
+.pull-words h1 {
+  font-size: clamp(2.6rem, 5.6vw, 6rem);
+  line-height: 0.92;
+}
+.sentence {
+  font: 800 clamp(1.5rem, 2.5vw, 2.7rem) / 1.35 var(--display);
+  letter-spacing: -0.02em;
+}
+.tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.down .tag {
+  opacity: 1;
+}
+.tag > span {
+  position: absolute;
+  display: grid;
+  white-space: nowrap;
+  font-weight: 650;
+}
+.tag.held > span {
+  bottom: 0;
+}
+.tag .figure {
+  font-size: clamp(1.8rem, 3.7vw, 4.2rem);
+  line-height: 0.9;
+}
+
+/* Two savers in two shafts. The words stand high, the floor is for the receipts. */
+.demo-words {
+  position: absolute;
+  left: var(--pad);
+  top: 16svh;
+  width: 34vw;
+  display: grid;
+  gap: 1.1rem;
+}
+.demo-words h1 {
+  font-size: clamp(2.4rem, 4.6vw, 5rem);
+  line-height: 0.95;
+}
+.pair .steps {
+  position: absolute;
+  left: var(--pad);
+  bottom: 1.6rem;
+  color: var(--paper);
+}
+
+/* Your covers, your offers: sentences to finish, the vault beside them */
+.book {
+  position: relative;
+}
+.room-white {
+  background: #f5f3e7;
+}
+.book > .shaft {
+  position: fixed;
+  inset: 0;
+}
+.book-words {
+  position: relative;
+  display: grid;
+  align-content: end;
+  gap: 3.4rem;
+  width: 47vw;
+  min-height: 100svh;
+  padding: 7rem 0 clamp(1.6rem, 6vh, 4rem) var(--pad);
+  pointer-events: none;
+}
+.book-words > * {
+  pointer-events: auto;
+}
+.book h1 {
+  font-size: clamp(2.6rem, 5.6vw, 6rem);
+  line-height: 0.92;
+}
+.task,
 .row {
   display: grid;
-  gap: 0.7rem;
+  gap: 1rem;
+  justify-items: start;
 }
 .row + .row {
-  margin-top: 2.4rem;
+  margin-top: 2.8rem;
 }
 .row .figure {
-  font-size: clamp(2.2rem, 4.4vw, 4.6rem);
-  line-height: 1;
+  font-size: clamp(2.6rem, 6vw, 6.4rem);
+  line-height: 0.9;
+}
+/* The blanks are as wide as what is in them. */
+.sentence input,
+.sentence select {
+  display: inline-block;
+  width: auto;
+  padding: 0 0.22em;
+  font: inherit;
+  line-height: 1.25;
+  letter-spacing: inherit;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.sentence input::-webkit-inner-spin-button {
+  display: none;
+}
+.sentence select {
+  appearance: none;
+  cursor: pointer;
+  max-width: 100%;
+}
+.room-white .sentence input,
+.room-white .sentence select,
+.room-white .fields input {
+  background: var(--green);
+}
+.behind {
+  width: 100%;
 }
 .wallet {
   display: flex;
@@ -494,98 +520,93 @@ input[type='range']::-moz-range-thumb {
   gap: 0.4rem 1.6rem;
 }
 
-/* On a phone the wheel comes in from the top right and the words stand below it */
+/* On a phone the picture is on top and the words stand under it, on the black of the shaft's floor */
 @media (max-width: 800px) {
   .top {
+    position: relative;
     flex-wrap: wrap;
-    gap: 0.2rem 1rem;
-    max-width: 66vw;
-    padding: 0.9rem 0 0 var(--pad);
+    gap: 0.1rem 1.05rem;
+    padding: 0.8rem var(--pad);
+    background: #0b0f0c;
+    color: var(--paper);
     font-size: 0.95rem;
   }
-  .hero-words,
-  .story-words,
-  .desk-words {
+  .shaft {
+    --picture: 54svh;
+  }
+  .drop.shaft,
+  .pull.shaft,
+  .pair.shaft {
+    height: auto;
+    min-height: calc(100svh - 4.4rem);
+  }
+  .drop.shaft,
+  .pair.shaft {
+    background: #0b0f0c;
+    color: var(--paper);
+  }
+  .drop canvas,
+  .works canvas,
+  .pull canvas,
+  .pair canvas {
+    height: var(--picture);
+  }
+  .drop-words,
+  .pull-words,
+  .demo-words,
+  .works-words {
+    position: relative;
+    inset: auto;
     width: auto;
-    min-width: 0;
+    padding: calc(var(--picture) + 1.3rem) var(--pad) 1.6rem;
   }
-  .pawl.short {
-    display: inline;
+  .works-words {
+    position: absolute;
+    inset: 0 0 auto;
   }
-  .pawl.long {
-    display: none;
+  .drop .btn:not(.plain),
+  .pair .btn:not(.plain) {
+    background: var(--green);
+    color: var(--ink);
   }
-  .story-words {
+  .pair .steps {
+    position: relative;
+    inset: auto;
+    padding: 0 var(--pad) 1.6rem;
+    margin: 0;
+  }
+  .hanging .shaft {
+    height: 135svh;
+  }
+  .hanging-words {
+    top: 2.4rem;
+  }
+  .hanging-why {
     right: var(--pad);
   }
-  .hero-wheel,
-  .story-wheel {
-    height: 118vh;
-    top: -38vh;
-    left: 44vw;
+  .limits {
+    padding-top: 3rem;
   }
-  .hero-wheel {
-    top: -50vh;
+  .limits dl > div {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
   }
-  .hero h1 .figure {
-    font-size: 22vw;
-  }
-  .vaults ul {
-    grid-template-columns: 1fr 1fr;
-  }
-  .vaults li .figure {
-    font-size: 2rem;
-  }
-  .savers {
-    align-items: end;
-  }
-  .saver .figure {
+  .limits dt {
     font-size: 9.6vw;
-  }
-  .saver p {
-    font-size: 0.95rem;
-  }
-  .desk {
-    padding-top: 46svh;
-  }
-  .desk > .wheel {
-    height: 100vh;
-    top: -26vh;
-    left: 44vw;
-  }
-  .book > * {
-    width: auto;
-  }
-  .book > .wheel {
-    display: none;
   }
   .ends {
     flex-wrap: wrap;
     gap: 0.4rem 1.4rem;
   }
-  .demo {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr auto;
+  .book > .shaft {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 46svh;
+    min-height: 0;
   }
-  .demo-words {
-    order: 2;
-    padding: 1.4rem var(--pad) var(--pad);
-  }
-  .lanes {
-    padding-top: 4.6rem;
-  }
-  .lane {
-    height: 24svh;
-  }
-  .lane .wheel {
-    height: 80vh;
-    top: calc(12svh - 40vh);
-    left: 50vw;
-  }
-  .lane p {
-    right: 51vw;
-  }
-  .lane .figure {
-    font-size: 9.5vw;
+  .book-words {
+    width: auto;
+    min-height: 0;
+    padding: calc(46svh + 1.6rem) var(--pad) 2rem;
   }
 }

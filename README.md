@@ -12,12 +12,13 @@ Three dollar vaults on Stellar, sentUSDC, sentPYUSD and earnUSDC, hold about **$
 2026). They have limits and guards of their own. We looked for a cover from outside, with somebody else's money
 behind it, and found none for vaults on Stellar.
 
-A ratchet is a wheel that turns one way: a pawl drops behind each tooth and holds it. The wheel is the
-vault's number. The pawl is the cover.
+Think of a lift. The car is the vault's number, and the only thing holding it is a rope: trust in the vault. In
+1854 [Elisha Otis](https://www.asme.org/topics-resources/content/elisha-graves-otis) stood on a lift in New York
+and had the rope cut. A spring caught the toothed rails and the platform dropped a few inches. Ratchet is that spring.
 
 <p>
-  <img src="docs/img/home.jpg" width="49%" alt="Home: a black ratchet wheel on green, and the words 1 went in, 0.4756 is left">
-  <img src="docs/img/demo.jpg" width="49%" alt="The demo after a robbery: 475.60 without a cover, 975.60 with one, held by a white pawl">
+  <img src="docs/img/home.jpg" width="49%" alt="Home: a lift car with 1.00 on it hangs on one yellow rope, and the words say: Cut the rope">
+  <img src="docs/img/demo.jpg" width="49%" alt="The demo after a robbery: the first saver has 475.60 at the bottom of the shaft, the second has 975.60, held by a white spring">
 </p>
 
 ## A robbery that already happened
@@ -111,7 +112,7 @@ We have no connection to the teams behind these vaults, and nothing here says th
 
 ## The site
 
-<img src="docs/img/check.jpg" width="70%" alt="Check a vault: earnUSDC, what one share is worth now and what a fall would cost with and without a cover">
+<img src="docs/img/check.jpg" width="70%" alt="Check a vault: sentUSDC pulled down by 45%. 1,000 USDC would be 990.00 with a cover and 550.00 without">
 
 | Page | Network | What you do there |
 | --- | --- | --- |

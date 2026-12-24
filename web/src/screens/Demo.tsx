@@ -1,10 +1,13 @@
 // The live demo: one screen, one button. Every press is a real testnet transaction, or several.
 import { useEffect, useRef, useState } from 'react';
-import { Wheel } from '../components/Wheel';
+import { Shaft } from '../components/Shaft';
 import { isLive, TESTNET } from '../lib/config';
+import { afterFall } from '../lib/cover';
 import { DEPOSIT, DemoRun } from '../lib/demo';
 import { coins, span, whole } from '../lib/format';
 import { explain } from '../lib/ratchet';
+import type { Lift } from '../scene/lift';
+import type { Stage } from '../scene/stage';
 
 type Step = 'start' | 'filled' | 'covered' | 'robbed' | 'paid';
 const { wait, confirm } = TESTNET.rules;
@@ -93,27 +96,28 @@ export function Demo() {
   }
 
   const t = TEXT[step];
-  const held = step === 'covered' || step === 'robbed' || step === 'paid';
   return (
-    <main className="demo">
-      <div className="demo-words" aria-live="polite">
-        <h1>{t.title}</h1>
-        <p className="lead">{t.text}</p>
-        <p className="act">
-          <button className="btn" onClick={press} disabled={busy || !isLive}>
-            {isLive ? (busy ? t.busy : t.button) : 'Not on testnet yet'}
-          </button>
-          {step === 'paid' && (
-            <a className="btn plain" href="#/check">
-              Check a real vault
-            </a>
-          )}
-        </p>
-        {error && (
-          <p className="no" role="alert">
-            {error}
+    <main>
+      <Pair step={step} has={has}>
+        <div className="demo-words" aria-live="polite">
+          <h1>{t.title}</h1>
+          <p className="lead">{t.text}</p>
+          <p className="act">
+            <button className="btn" onClick={press} disabled={busy || !isLive}>
+              {isLive ? (busy ? t.busy : t.button) : 'Not on testnet yet'}
+            </button>
+            {step === 'paid' && (
+              <a className="btn plain" href="#/check">
+                Check a real vault
+              </a>
+            )}
           </p>
-        )}
+          {error && (
+            <p className="no" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
         {txs.length > 0 && (
           <details className="steps">
             <summary>{txs.length === 1 ? 'See the transaction' : `See all ${txs.length} transactions`}</summary>
@@ -128,23 +132,89 @@ export function Demo() {
             </ol>
           </details>
         )}
-      </div>
-      <div className="lanes">
-        <div className="lane">
-          <Wheel value={has.open / DEPOSIT} />
-          <p>
-            Without a cover
-            <b className="figure">{coins(has.open)}</b>
-          </p>
-        </div>
-        <div className="lane">
-          <Wheel value={has.covered / DEPOSIT} held={held} />
-          <p>
-            {held ? 'With a cover' : 'The second saver'}
-            <b className="figure">{coins(has.covered)}</b>
-          </p>
-        </div>
-      </div>
+      </Pair>
     </main>
+  );
+}
+
+/** Where a car with nothing in it stands: on the floor, as low as the robbery takes it. */
+const GROUND = 1 - 0.5244;
+const HELD = afterFall(1, 1 - GROUND).together;
+
+/** Two cars in two shafts. A car's height is what its saver has. */
+function Pair({ step, has, children }: { step: Step; has: { open: number; covered: number }; children: React.ReactNode }) {
+  const stage = useRef<Stage | null>(null);
+  const now = useRef({ step, has });
+  now.current = { step, has };
+  /** What the plates show runs up and down to the real amount. */
+  const shown = useRef([0, 0]);
+  const show = (s: Stage, first = false) => {
+    const { step } = now.current;
+    const [open, covered] = s.lifts;
+    const both = (f: (l: Lift) => void) => [open, covered].forEach(f);
+    if (step === 'start') {
+      both((l) => {
+        l.leave(null);
+        l.hang(GROUND, false);
+      });
+      shown.current = [0, 0];
+    }
+    if (step === 'filled') both((l) => l.wind(1, 2.2));
+    if (step === 'covered') covered.hang(1, true);
+    if (step === 'robbed') {
+      open.cut(GROUND);
+      // The spring stays in its teeth. The shares under it are worth as little as the others until the payment comes.
+      covered.leave(HELD);
+      covered.drop(GROUND);
+    }
+    if (step === 'paid') covered.wind(HELD, 2.4);
+    if (first) s.snap();
+    s.wake(5);
+  };
+  useEffect(() => {
+    if (stage.current) show(stage.current);
+  }, [step]);
+  useEffect(() => stage.current?.wake(4), [has]);
+  return (
+    <Shaft
+      className={`pair ${step}`}
+      label="Two cars in two shafts, one for each saver"
+      build={(s) => {
+        stage.current = s;
+        s.room = (tall) => (tall ? { w: 11.4, h: 11.4, up: 0, side: 0 } : { w: 18.8, h: 11.8, up: -0.1, side: -2.5, x: -4.1 });
+        s.follow = () => 0;
+        for (const x of [-2.75, 2.75]) {
+          const l = s.addLift(x, { unit: 10.4, scale: 0.82, name: x < 0 ? 'First saver' : 'Second saver' });
+          l.group.position.y = 2.1;
+          s.addRails(l, -9, 8);
+          l.on.crash = () => {
+            if (now.current.step !== 'robbed') return;
+            s.shake(0.8);
+            s.burst(x, l.at - 1.2, 20, 6);
+          };
+          l.on.bite = l.on.crash;
+        }
+        s.addFloor(2.1 - 10.4 * (1 - GROUND), 0.82);
+        s.dark(1, -6, 0.55);
+        let last = performance.now();
+        s.before = () => {
+          const t = performance.now();
+          const k = 1 - Math.exp(-(t - last) / 260);
+          last = t;
+          const { open, covered } = now.current.has;
+          [open, covered].forEach((to, i) => {
+            const v = shown.current[i] + (to - shown.current[i]) * k;
+            shown.current[i] = Math.abs(to - v) < 0.4 ? to : v;
+            s.lifts[i].write(coins(shown.current[i]).replace(/\.00$/, ''));
+          });
+        };
+        show(s, true);
+      }}
+    >
+      {children}
+      <p className="instead">
+        First saver: {coins(has.open)}. Second saver: {coins(has.covered)}.
+      </p>
+    </Shaft>
   );
 }

@@ -1,13 +1,36 @@
 // A saver's side: put coins in the practice vault, cover the shares, see what the cover waits for.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Connect, Connected, useWallet } from '../components/Connect';
-import { Wheel } from '../components/Wheel';
+import { Blank } from '../components/Blank';
+import { Shaft } from '../components/Shaft';
 import { coinsOf, isLive, TESTNET, units } from '../lib/config';
 import { coins, day, span } from '../lib/format';
-import { balance, buyCover, closeCover, deposit, due, collect, everything, perYear, redeem, release, report, rob, settle, startCover, watching, worth, type Cover, type Offer, type Watch } from '../lib/ratchet';
+import {
+  balance,
+  buyCover,
+  closeCover,
+  deposit,
+  due,
+  collect,
+  everything,
+  perYear,
+  redeem,
+  release,
+  report,
+  rob,
+  settle,
+  startCover,
+  watching,
+  worth,
+  type Cover,
+  type Offer,
+  type Watch,
+} from '../lib/ratchet';
 import { stateOf, type CoverState } from '../lib/state';
 import { useWork, type Work } from '../lib/work';
 import type { Wallet } from '../lib/wallet';
+import { heightOf } from '../scene/size';
+import type { Stage } from '../scene/stage';
 
 const DAY = 86_400;
 type Mine = { id: bigint } & Cover;
@@ -37,7 +60,16 @@ async function open(owner: string): Promise<Book> {
   const vaults = [...new Set([practice, ...mine.map((c) => c.vault)])];
   const watches = new Map<string, Watch>();
   await Promise.all(vaults.map(async (v) => watching(v).then((w) => w && watches.set(v, w))));
-  return { coins: coinsOf(has), shares: coinsOf(shares), price: coinsOf(one), offers, covers: mine, watches, due: coinsOf(waits), at: Date.now() / 1000 };
+  return {
+    coins: coinsOf(has),
+    shares: coinsOf(shares),
+    price: coinsOf(one),
+    offers,
+    covers: mine,
+    watches,
+    due: coinsOf(waits),
+    at: Date.now() / 1000,
+  };
 }
 
 function says(s: CoverState): string {
@@ -51,7 +83,9 @@ function says(s: CoverState): string {
     case 'running':
       return `Holding until ${day(s.until * 1000)}.`;
     case 'confirming':
-      return s.left ? `The vault is down. If it stays down for another ${span(s.left)}, you are paid.` : 'The vault is down. Show the contract its number once more.';
+      return s.left
+        ? `The vault is down. If it stays down for another ${span(s.left)}, you are paid.`
+        : 'The vault is down. Show the contract its number once more.';
     case 'owed':
       return `${coins(s.amount)} XLM is yours. Anyone can send it on its way.`;
     case 'over':
@@ -70,11 +104,12 @@ function Row({ c, book, wallet, work, now }: { c: Mine; book: Book; wallet: Wall
     void: ['Get the shares back', 'Returning', () => release(wallet, c.id)],
   };
   const step = next[s.is];
-  const ends = s.is === 'void' ? null : (
-    <button className="link" disabled={!!work.busy} onClick={() => work.run('Taking back', () => closeCover(wallet, c.id))}>
-      Take the shares back
-    </button>
-  );
+  const ends =
+    s.is === 'void' ? null : (
+      <button className="link" disabled={!!work.busy} onClick={() => work.run('Taking back', () => closeCover(wallet, c.id))}>
+        Take the shares back
+      </button>
+    );
   return (
     <li className="row">
       <b className="figure">{coins(coinsOf(c.shares))}</b>
@@ -103,21 +138,31 @@ function Put({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work })
         work.run('Putting in', () => deposit(wallet, practice, units(Number(amount))));
       }}
     >
-      <h2>Put coins in the practice vault</h2>
+      <p className="sentence">
+        Put{' '}
+        <Blank
+          label="XLM"
+          min="1"
+          max={Math.max(1, Math.floor(book.coins - 10))}
+          step="any"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />{' '}
+        XLM in the practice vault.
+      </p>
       <p className="lead">
         One share is worth {book.price.toFixed(4)} XLM now. You have {coins(book.coins)} XLM and {coins(book.shares)} shares outside a cover.
       </p>
-      <div className="fields">
-        <label>
-          XLM
-          <input type="number" min="1" max={Math.max(1, Math.floor(book.coins - 10))} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} required />
-        </label>
-        <button className="btn" disabled={!!work.busy}>
-          {work.busy === 'Putting in' ? work.busy : 'Put in'}
-        </button>
-      </div>
+      <button className="btn" disabled={!!work.busy}>
+        {work.busy === 'Putting in' ? work.busy : 'Put it in'}
+      </button>
       {book.shares > 0 && (
-        <button type="button" className="link" disabled={!!work.busy} onClick={() => work.run('Taking out', async () => redeem(wallet, practice, await balance(practice, wallet.address)))}>
+        <button
+          type="button"
+          className="link"
+          disabled={!!work.busy}
+          onClick={() => work.run('Taking out', async () => redeem(wallet, practice, await balance(practice, wallet.address)))}
+        >
           Take all of it out
         </button>
       )}
@@ -144,34 +189,24 @@ function Buy({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work })
         work.run('Covering', () => buyCover(wallet, offer.id, practice, units(Number(shares)), Number(days) * DAY));
       }}
     >
-      <h2>Cover your shares</h2>
-      <p className="lead">
-        The shares move into Ratchet and keep earning. You can take them back at any time. The cover starts {span(TESTNET.rules.wait)} after you
-        buy it, and a fall counts once it has lasted {span(TESTNET.rules.confirm)}. For real money those would be 7 days and one day.
+      <p className="sentence">
+        Cover <Blank label="Shares" min="1" max={most} step="any" value={shares} onChange={(e) => setAmount(e.target.value)} /> shares for{' '}
+        <Blank label="Days" min="1" max="365" value={days} onChange={(e) => setDays(e.target.value)} /> days at{' '}
+        <select aria-label="Backer" value={String(offer.id)} onChange={(e) => setPick(e.target.value)}>
+          {good.map((o) => (
+            <option key={String(o.id)} value={String(o.id)}>
+              {perYear(o.fee_bps)}% a year, {coins(coinsOf(o.free))} XLM free
+            </option>
+          ))}
+        </select>
       </p>
-      <div className="fields">
-        <label>
-          Shares
-          <input type="number" min="1" max={most} step="any" value={shares} onChange={(e) => setAmount(e.target.value)} required />
-        </label>
-        <label>
-          Days
-          <input type="number" min="1" max="365" value={days} onChange={(e) => setDays(e.target.value)} required />
-        </label>
-        <label className="wide">
-          Backer
-          <select value={String(offer.id)} onChange={(e) => setPick(e.target.value)}>
-            {good.map((o) => (
-              <option key={String(o.id)} value={String(o.id)}>
-                {perYear(o.fee_bps)}% a year, {coins(coinsOf(o.free))} XLM free
-              </option>
-            ))}
-          </select>
-        </label>
-        <button className="btn" disabled={!!work.busy}>
-          {work.busy === 'Covering' ? work.busy : 'Cover'}
-        </button>
-      </div>
+      <p className="lead">
+        The shares move into Ratchet and keep earning. You can take them back at any time. The cover starts {span(TESTNET.rules.wait)} after you buy
+        it, and a fall counts once it has lasted {span(TESTNET.rules.confirm)}. For real money those would be 7 days and one day.
+      </p>
+      <button className="btn" disabled={!!work.busy}>
+        {work.busy === 'Covering' ? work.busy : 'Cover them'}
+      </button>
     </form>
   );
 }
@@ -180,10 +215,14 @@ function Rob({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work })
   if (!book.covers.some((c) => c.start && c.vault === practice)) return null;
   return (
     <div className="task">
-      <h2>See what happens when it falls</h2>
+      <p className="sentence">See what happens when it falls.</p>
       <p className="lead">The practice vault has a hole left open on purpose, and everybody shares it. Taking a third of what is inside is enough.</p>
       <p className="act">
-        <button className="btn" disabled={!!work.busy} onClick={() => work.run('Robbing', async () => (await rob(wallet, practice, 3_300), report(wallet, practice)))}>
+        <button
+          className="btn"
+          disabled={!!work.busy}
+          onClick={() => work.run('Robbing', async () => (await rob(wallet, practice, 3_300), report(wallet, practice)))}
+        >
           {work.busy === 'Robbing' ? work.busy : 'Rob the practice vault'}
         </button>
       </p>
@@ -217,52 +256,111 @@ export function Covers() {
     };
   }, [wallet]);
 
+  const mine = book?.covers.find((c) => c.start && c.vault === practice);
   if (!isLive) {
     return (
       <main className="book">
-        <Wheel value={1} />
-        <h1>Your covers</h1>
-        <p className="lead">Ratchet is not on testnet yet.</p>
+        <Practice price={1} covered={false} />
+        <div className="book-words">
+          <h1>Your covers</h1>
+          <p className="lead">Ratchet is not on testnet yet.</p>
+        </div>
       </main>
     );
   }
   return (
     <main className="book">
-      {/* The practice vault, as it is now. */}
-      <Wheel value={book?.price ?? 1} held={!!book?.covers.some((c) => c.start)} />
-      <h1>Your covers</h1>
-      {wallet === null && <Connect onWallet={setWallet} />}
-      {wallet && <Connected wallet={wallet} onLeave={() => setWallet(null)} />}
-      {work.error && (
-        <p className="no" role="alert">
-          {work.error}
-        </p>
-      )}
-      {wallet && !book && <p className="lead">{lost ? 'The network did not answer. Trying again.' : 'Reading your covers.'}</p>}
-      {wallet && book && (
-        <>
-          {book.due > 0 && (
-            <div className="task">
-              <p className="lead">{coins(book.due)} XLM could not be delivered to you before. It is waiting.</p>
-              <p className="act">
-                <button className="btn" disabled={!!work.busy} onClick={() => work.run('Sending', () => collect(wallet, wallet.address, TESTNET.coin))}>
-                  Get it
-                </button>
-              </p>
-            </div>
-          )}
-          {book.covers.length > 0 && (
-            <ul>
-              {book.covers.map((c) => (
-                <Row key={String(c.id)} c={c} book={book} wallet={wallet} work={work} now={Date.now() / 1000} />
-              ))}
-            </ul>
-          )}
-          {book.shares >= 1 && <Buy book={book} wallet={wallet} work={work} />}
-          <Rob book={book} wallet={wallet} work={work} />
-          <Put book={book} wallet={wallet} work={work} />
-        </>
-      )}
+      <Practice price={book?.price} covered={!!mine} held={mine && book && book.price < Number(mine.floor) / 1e12 ? mine : undefined} />
+      <div className="book-words">
+        <h1>Your covers</h1>
+        {wallet === null && <Connect onWallet={setWallet} />}
+        {wallet && <Connected wallet={wallet} onLeave={() => setWallet(null)} />}
+        {work.error && (
+          <p className="no" role="alert">
+            {work.error}
+          </p>
+        )}
+        {wallet && !book && <p className="lead">{lost ? 'The network did not answer. Trying again.' : 'Reading your covers.'}</p>}
+        {wallet && book && (
+          <>
+            {book.due > 0 && (
+              <div className="task">
+                <p className="lead">{coins(book.due)} XLM could not be delivered to you before. It is waiting.</p>
+                <p className="act">
+                  <button
+                    className="btn"
+                    disabled={!!work.busy}
+                    onClick={() => work.run('Sending', () => collect(wallet, wallet.address, TESTNET.coin))}
+                  >
+                    Get it
+                  </button>
+                </p>
+              </div>
+            )}
+            {book.covers.length > 0 && (
+              <ul>
+                {book.covers.map((c) => (
+                  <Row key={String(c.id)} c={c} book={book} wallet={wallet} work={work} now={Date.now() / 1000} />
+                ))}
+              </ul>
+            )}
+            {book.shares >= 1 && <Buy book={book} wallet={wallet} work={work} />}
+            <Rob book={book} wallet={wallet} work={work} />
+            <Put book={book} wallet={wallet} work={work} />
+          </>
+        )}
+      </div>
     </main>
+  );
+}
+
+/** The practice vault as it is now. Its car stands as high as its number, with the spring on it once a cover runs. */
+function Practice({ price, covered, held }: { price?: number; covered: boolean; held?: Mine }) {
+  const stage = useRef<Stage | null>(null);
+  const at = useRef<number | null>(null);
+  /** The number at which the cover holds: what the fall leaves, and what is paid for it. */
+  const floor = held ? Number(held.floor) / 1e12 : 0;
+  const level = held && price !== undefined ? Math.min(floor, price + (floor / 0.99) * 0.5) : null;
+  const now = useRef({ price, covered, level });
+  now.current = { price, covered, level };
+  const show = (s: Stage) => {
+    const { price, covered, level } = now.current;
+    if (price === undefined) return;
+    const l = s.lifts[0];
+    const before = at.current;
+    at.current = price;
+    if (before === null || l.cover !== covered) {
+      l.hang(before ?? price, covered);
+      if (before === null) s.snap();
+    }
+    l.leave(level);
+    // The spring stays up where the cover holds. Step back until both it and the car are in the picture.
+    const gap = level === null ? 0 : heightOf(level) - heightOf(price);
+    s.close = { by: Math.min(1, 9.4 / (gap + 8)), x: 0, y: gap / 2 };
+    if (before !== null && price < before - 0.005) l.drop(price);
+    else if (before !== null && price !== before) l.wind(price, 1.6);
+    s.wake(5);
+  };
+  useEffect(() => {
+    if (stage.current) show(stage.current);
+  }, [price, covered, level]);
+  return (
+    <Shaft
+      label="The practice vault as a car on a rope"
+      build={(s) => {
+        stage.current = s;
+        s.room = (tall) => (tall ? { w: 9, h: 8.4, up: 0.4, side: -2 } : { w: 14, h: 10.4, up: 0.7, side: -4, x: -3.6 });
+        const l = s.addLift(0);
+        s.addRails(l, heightOf(-0.2), heightOf(2.4));
+        const marks = Array.from({ length: 49 }, (_, i) => i / 20);
+        const signs = marks.map((m) => s.addSign(m.toFixed(2), '#0f8143', 160));
+        s.layout = () => marks.forEach((m, i) => signs[i].place(4.4, heightOf(m), s.wallZ, 3.4, 1.05, -1));
+        s.dark(heightOf(0.4), heightOf(-0.2), 0.5);
+        s.before = () => l.write(l.value.toFixed(4));
+        l.on.crash = l.on.bite = () => s.shake(0.5);
+        l.hang(1, false);
+        show(s);
+      }}
+    />
   );
 }

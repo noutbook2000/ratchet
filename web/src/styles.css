@@ -324,10 +324,12 @@ input[type='range']::-moz-range-thumb {
 
 /* Where one room ends and the next begins, the edge is cut like the rail */
 .hanging,
+.who,
 .limits {
   position: relative;
 }
 .hanging::before,
+.who::before,
 .limits::before {
   content: '';
   position: absolute;
@@ -340,8 +342,11 @@ input[type='range']::-moz-range-thumb {
 .hanging {
   --above: #0b0f0c;
 }
-.limits {
+.who {
   --above: #f5f3e7;
+}
+.limits {
+  --above: #0b0f0c;
 }
 
 /* Five vaults on five ropes */
@@ -371,6 +376,26 @@ input[type='range']::-moz-range-thumb {
   position: absolute;
   color: transparent;
   overflow: hidden;
+}
+
+/* Who it is for: a shop and its backer, in a quiet year and in a bad one */
+.who-words {
+  position: absolute;
+  inset: clamp(3.6rem, 9vh, 7rem) auto clamp(1.6rem, 6vh, 4rem) var(--pad);
+  width: 36vw;
+  display: grid;
+  align-content: space-between;
+  gap: 1.4rem;
+}
+.who-for {
+  font-weight: 650;
+}
+.who-words .lead {
+  margin: 1.1rem 0 1.5rem;
+}
+.who .btn:not(.plain) {
+  background: var(--green);
+  color: var(--ink);
 }
 
 /* What it will not do: said as loudly as the rest */
@@ -571,6 +596,7 @@ input[type='range']::-moz-range-thumb {
   }
   .drop.shaft,
   .pull.shaft,
+  .who .shaft,
   .pair.shaft {
     height: auto;
     min-height: calc(100svh - 4.4rem);
@@ -582,6 +608,7 @@ input[type='range']::-moz-range-thumb {
   }
   .drop canvas,
   .works canvas,
+  .who canvas,
   .pull canvas,
   .pair canvas {
     height: var(--picture);
@@ -589,6 +616,7 @@ input[type='range']::-moz-range-thumb {
   .drop-words,
   .pull-words,
   .demo-words,
+  .who-words,
   .works-words {
     position: relative;
     inset: auto;

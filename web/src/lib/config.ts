@@ -37,6 +37,7 @@ export const isLive = Boolean(TESTNET.ratchet && TESTNET.practice && TESTNET.vau
 const REPO = 'https://github.com/noutbook2000/ratchet';
 export const INSIDE = {
   code: REPO,
+  calls: `${REPO}#what-is-in-the-contract`,
   threats: `${REPO}/blob/main/docs/threat-model.md`,
   contract: TESTNET.ratchet && `${TESTNET.explorer}/contract/${TESTNET.ratchet}`,
 };

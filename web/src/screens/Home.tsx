@@ -1,6 +1,7 @@
 import { INSIDE } from '../lib/config';
 import { Drop } from './Drop';
 import { Row } from './Row';
+import { Who } from './Who';
 import { Works } from './Works';
 
 const LIMITS = [
@@ -38,6 +39,7 @@ export const Home = () => (
     <Drop />
     <Works />
     <Row />
+    <Who />
     <Limits />
   </main>
 );

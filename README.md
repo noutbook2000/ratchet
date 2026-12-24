@@ -28,11 +28,11 @@ and had the rope cut. A spring caught the toothed rails and the platform dropped
 
 **A small shop** keeps 10,000 USDC of spare cash in a vault like sentUSDC, because it earns there. The owner has no
 time to follow what the curator lends to. At 2% a year a cover costs about 200 USDC, taken from the shares. Say the
-vault then loses 45%. Without a cover 5,500 are left. With one it is 9,900: the contract sends the other 4,400, and
-there is no form to fill in.
+vault then loses 41%. Without a cover 5,900 are left. With one it is 9,900, less the fee: the contract sends the other
+4,000, and there is no form to fill in.
 
 **Somebody who knows that vault well** locks 5,000 USDC behind the shop and earns those 200, which is 4% a year. In the
-bad case above, 4,400 of the 5,000 are gone. So the people who back a vault are the ones who have read what it does.
+bad case above, 4,000 of the 5,000 are gone, so this is only for people who have read what the vault does.
 
 **A wallet or an app** that offers vaults can put "with a cover" beside "deposit". Buying one is a single call that the
 saver signs, and the contract needs nobody's permission.

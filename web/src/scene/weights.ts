@@ -12,12 +12,13 @@ const SIZES = [
   { of: 10, w: 3.7, h: 0.5, paint: 'ink' },
   { of: 1, w: 3.1, h: 0.4, paint: 'cover' },
 ] as const;
-/** Half the distance between the rods, and the height of the foot they stand in. */
+/** Half the distance between the rods. */
 const RODS = 1.05;
-const FOOT = 0.2;
 const DEEP = 2.2;
 const GAP = 0.035;
 type Plate = { group: THREE.Group; sign: Sign; of: number; h: number; y: number; goal: number; speed: number; still: boolean };
+/** Where plates that were taken off are out of sight. */
+const AWAY = 18;
 
 export class Weights {
   readonly group = new THREE.Group();
@@ -28,17 +29,35 @@ export class Weights {
   high = 0;
   /** A plate has landed, with this much force. */
   onLand: (y: number, force: number) => void = () => {};
+  private foot = 0.2;
+  private sum: Sign | null = null;
+  /** Plates on their way up the rods and out. */
+  private leaving: (Plate & { wait: number })[] = [];
+  /** With an owner the pile stands on a block that says whose it is and how much. */
   constructor(
     private patch: Patch,
     private palette: Palette,
+    owner?: string,
   ) {
     const steel = patch(new THREE.MeshStandardMaterial({ color: '#8d9791', roughness: 0.3, metalness: 0.55 }));
     for (const x of [-RODS, RODS]) add(this.group, new THREE.CylinderGeometry(0.1, 0.1, 80, 24), steel, x, 40);
-    add(this.group, block(6.7, FOOT, DEEP + 0.35, 0.04), steel, 0, FOOT / 2);
+    if (owner) {
+      this.foot = 2.3;
+      const [wide, deep] = [5.9, DEEP + 0.3];
+      const white = patch(new THREE.MeshPhysicalMaterial({ color: palette.cover, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.3 }));
+      add(this.group, block(wide, this.foot, deep, 0.1), white, 0, this.foot / 2);
+      const name = new Sign(owner, palette.paint, 160, patch).place(0, this.foot * 0.77, deep / 2 + 0.005, wide * 0.8, 0.62);
+      this.sum = new Sign('0', palette.paint, 260, patch);
+      this.group.add(name.mesh, this.sum.mesh);
+      const heads = [-1, 1].flatMap((x) => [0.25, this.foot - 0.25].map((y) => [x * (wide / 2 - 0.27), y, deep / 2] as [number, number, number]));
+      bolts(this.group, steel, heads, 0.09, 0.05);
+      return;
+    }
+    add(this.group, block(6.7, this.foot, DEEP + 0.35, 0.04), steel, 0, this.foot / 2);
     bolts(
       this.group,
       steel,
-      [-3.1, 3.1].flatMap((x) => [-0.95, 0.95].map((z) => [x, FOOT, z, 'up'] as const)).map((b) => [...b]),
+      [-3.1, 3.1].flatMap((x) => [-0.95, 0.95].map((z) => [x, this.foot, z, 'up'] as const)).map((b) => [...b]),
       0.12,
       0.09,
     );
@@ -63,7 +82,7 @@ export class Weights {
       return Array.from({ length: n }, () => s);
     });
     const kept: Plate[] = [];
-    let y = FOOT;
+    let y = this.foot;
     let wait = 0;
     const old = [...this.plates];
     for (const s of want) {
@@ -74,12 +93,19 @@ export class Weights {
       y += s.h + GAP;
       kept.push(p);
     }
-    for (const p of old) {
-      this.group.remove(p.group);
-      p.sign.dispose();
-    }
+    if (this.sum) this.leaving.push(...old.reverse().map((p, i) => ({ ...p, speed: 0, wait: i * 0.16 })));
+    else old.forEach((p) => this.drop(p));
     this.plates = kept;
     this.high = y;
+  }
+  /** How much the block says there is. */
+  write(text: string) {
+    this.sum?.write(text);
+    this.sum?.place(0, this.foot * 0.36, (DEEP + 0.3) / 2 + 0.005, 4.4, 1.15);
+  }
+  private drop(p: Plate) {
+    this.group.remove(p.group);
+    p.sign.dispose();
   }
   private make(s: (typeof SIZES)[number], y: number): Plate {
     const group = new THREE.Group();
@@ -97,7 +123,14 @@ export class Weights {
     return { group, sign, of: s.of, h: s.h, y, goal: y, speed: 0, still: false };
   }
   step(dt: number) {
-    let busy = false;
+    let busy = this.leaving.length > 0;
+    for (const p of this.leaving) {
+      if ((p.wait -= dt) > 0) continue;
+      p.speed += 45 * dt;
+      p.group.position.y += p.speed * dt;
+      if (p.group.position.y > AWAY) this.drop(p);
+    }
+    this.leaving = this.leaving.filter((p) => p.group.position.y <= AWAY);
     for (const p of this.plates) {
       if (p.still) continue;
       busy = true;

@@ -1,0 +1,33 @@
+# Runs the bot for the testnet copy: it shows Ratchet each vault's number, starts covers, sends payments
+# and returns shares. All of that is open to anyone, so it needs no secret: every run makes a new testnet
+# wallet from the faucet. GitHub starts scheduled runs late, so each one stays for a while.
+name: keeper
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: keeper
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run keeper -- --for 1500

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Cover, Watch } from '../src/lib/ratchet';
 import { owed, stateOf } from '../src/lib/state';
+import { stale } from '../keeper/round';
 import cases from './cases.json';
 
 const DAY = 86_400;
@@ -49,4 +50,15 @@ test('a cover says what it is waiting for', () => {
   // A slip that began under the cover keeps it open past its end. One that began later doesn't.
   assert.notEqual(is(cover(), down(T + 29 * DAY), T + 30 * DAY), 'over');
   assert.equal(is(cover(), down(T + 30 * DAY), T + 30 * DAY + 5), 'over');
+});
+
+test('the bot shows a vault again only when the contract would learn something', () => {
+  const p = 700_000_000_000n;
+  assert.ok(!stale(watch(), 1_000_000_000_000n, T, RULES));
+  assert.ok(stale(watch(), p, T, RULES), 'a new number');
+  assert.ok(!stale(down(T), p, T + DAY - 1, RULES));
+  assert.ok(stale(down(T), p, T + DAY, RULES), 'the confirming day is over');
+  const settled = watch({ price: p, slipping: true, began: BigInt(T), confirmed: p, moved: BigInt(T + DAY) });
+  assert.ok(!stale(settled, p, T + 31 * DAY, RULES));
+  assert.ok(stale(settled, p, T + 31 * DAY + 1, RULES), 'the slip is over for good');
 });

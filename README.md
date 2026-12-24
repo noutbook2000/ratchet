@@ -1,0 +1,182 @@
+# Ratchet
+
+**When a Stellar vault loses your money, Ratchet pays you the difference.** Nobody files a claim and nobody
+judges one: the contract reads the vault's own number.
+
+A share vault takes your coins and gives you shares. What one share is worth should only go up. On February
+22, 2026 the YieldBlox lending pool was robbed, and its number went down: today one XLM that went in is
+worth **0.4756**. The [pool's contract](https://stellar.expert/explorer/public/contract/CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS)
+says so itself (`get_reserve`, field `b_rate`), so another contract can read it too.
+
+Three dollar vaults on Stellar, sentUSDC, sentPYUSD and earnUSDC, hold about **$232 million** (December 24,
+2026). They have limits and guards of their own. We looked for a cover from outside, with somebody else's money
+behind it, and found none for vaults on Stellar.
+
+A ratchet is a wheel that turns one way: a pawl drops behind each tooth and holds it. The wheel is the
+vault's number. The pawl is the cover.
+
+<p>
+  <img src="docs/img/home.jpg" width="49%" alt="Home: a black ratchet wheel on green, and the words 1 went in, 0.4756 is left">
+  <img src="docs/img/check.jpg" width="49%" alt="Check a vault: earnUSDC, what one share is worth now and what a fall would cost with and without a cover">
+</p>
+
+## How it works
+
+1. **A backer** picks one vault, locks coins behind it and names a yearly fee, say 2%.
+2. **A saver** hands vault shares to Ratchet. They keep earning. Half of what they are worth is set aside from the
+   backer's money. Nothing is paid upfront: the fee is taken from the shares as time passes.
+3. **The wait.** The cover starts 7 days later, and only if the number hasn't slipped. Otherwise people would
+   buy one after the robbery and before the vault writes it down.
+4. **The number falls.** Anyone calls `report`. If it is still down a day later, `settle` sends the saver the
+   difference, in the vault's own coin. What came back in the meantime is no longer a loss.
+5. **The end.** The saver can take the shares back at any time. The backer gets the fee, and the money no cover
+   stands on. If the number recovers after a payment, the backer is repaid first.
+
+**An example with real numbers.** Two savers put in 1,000 each, and a share falls to 0.4756, as in the pool above.
+The first has 475.60. The second has 475.60 in shares and 500 in coins, together 975.60. The first percent of a
+fall is not covered, and a cover pays at most half of the deposit.
+
+**For the backer** each locked coin covers two coins of deposits, so 2% on a deposit is 4% on the money locked. Whether people
+will back vaults at such prices is an open question. They set the price themselves.
+
+### Why the payment comes in parts
+
+Vaults like earnUSDC let their curator write off at most 5% of what is lent out per day. A loss of half would show up
+over about two weeks. So Ratchet pays each confirmed step, keeps the cover open past its end while a fall that began
+under it goes on, and sells no new covers for a vault more than a percent below its best.
+
+### What is in the contract
+
+| Function | What it does | Signature |
+| --- | --- | --- |
+| `offer(backer, vault, amount, fee_bps, until)` | Locks coins behind one vault | backer |
+| `take_back(offer, amount)` | Returns coins that no cover stands on | backer |
+| `buy(owner, offer, shares, term)` | Hands shares over to be covered | saver |
+| `close(cover)` | Settles, takes the fee, returns the shares | saver |
+| `start(cover)` | Starts a cover after the wait | anyone |
+| `report(vault)` | Reads the vault's number | anyone |
+| `settle(cover)` | Pays a confirmed fall | anyone |
+| `release(cover)` | Returns the shares of a cover that ended | anyone |
+| `collect(owner, asset)` | Hands over a payment that could not be delivered | anyone |
+
+It works with any vault that has `convert_to_assets` and `query_asset` and whose shares can be transferred. There is no
+admin, no upgrade function, no vote and no price oracle.
+
+## Tried on five real vaults
+
+[`mainnet_copy.rs`](contracts/ratchet/tests/mainnet_copy.rs) takes a vault's own code and data from mainnet to
+a local copy, covers 10,000 shares, and then lets the vault lose 4.9% of what it has lent out each day for 11 days. Ratchet
+saw every step and paid 11 times. Nothing was sent to mainnet.
+
+| Vault | A share, before and after | Paid | The most it could pay |
+| --- | --- | --- | --- |
+| sentUSDC | 1.0383 to 0.5975 | 4,301.76 USDC | 5,191.69 |
+| sentPYUSD | 1.3033 to 0.7499 | 5,399.34 PYUSD | 6,516.34 |
+| earnUSDC | 1.0244 to 0.6083 | 4,055.92 USDC | 5,122.02 |
+| earnXLM | 1.0086 to 0.6025 | 3,957.36 XLM | 5,042.82 |
+| sentXLM | 1.2925 to 0.7437 | 5,354.57 XLM | 6,462.30 |
+
+Buying a cover took 2.7 million instructions and a payment 2.9 million, of the 400 million a transaction may use.
+
+We have no connection to the teams behind these vaults, and nothing here says that they are about to lose money.
+
+## What it won't do
+
+- **It only sees what the vault admits.** If a curator keeps a loss quiet, the number stays up and nothing is paid. In
+  earnUSDC about 95% of the coins sit in curators' wallets, and the curators report what they are worth.
+- **A frozen vault is not a fallen one.** If withdrawals stop and the number stays, nothing is paid.
+- **It covers the vault, not the coin.** A dollar coin losing its dollar is another risk.
+- **At most half of the deposit,** and not the first percent.
+- **Lending pools have no shares to hand over,** so YieldBlox itself could not be covered this way. It shows what a loss looks
+  like. A vault that lends there could be.
+- **Somebody has to press.** `report` and `settle` are open to all, and a [small bot](web/keeper) does it, on GitHub
+  Actions for our testnet copy. A fall
+  counts from the moment somebody shows it to the contract, so one that is first shown after a cover's end is not paid.
+- **Testnet only, and not audited.** The rest is in the **[threat model](docs/threat-model.md)**.
+
+## The site
+
+| Page | Network | What you do there |
+| --- | --- | --- |
+| Home | mainnet, read-only | See the number of the robbed pool, live, and how a cover would have held |
+| Check a vault | mainnet, read-only | Pick one of five vaults or paste an address. Pull the tooth to see what a fall would cost |
+| Demo | testnet | Two savers, one vault. Rob it, and watch one of them get paid. No wallet needed |
+| Your covers | testnet | Put coins in the practice vault, cover the shares, be paid, take them back |
+| Back a vault | testnet | Lock coins behind a vault for a fee, take back what is free |
+
+On testnet the wait is 10 seconds instead of 7 days and a fall is confirmed in 10 seconds instead of a day, so
+that a whole robbery fits into a minute. The pages say so where it matters. The demo vault is our own, with a hole in it
+on purpose. Addresses are in [`deployments/testnet.json`](deployments/testnet.json).
+
+The last two pages work with Varial, xBull, Albedo, Hana and Rabet, and with a test wallet made in the browser. Before a wallet is asked
+to sign, the site reads the whole request and stops unless it holds exactly what the page said.
+
+There is no server of ours, no account and no analytics.
+
+## How to run
+
+The site, with Node 22.12 or newer. The last command prints the address to open:
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Its checks, also in `web/`:
+
+```bash
+npm test
+npm run test:mainnet
+npm run test:demo
+```
+
+`npm test` runs 31 tests with no network. One of them holds what the page says a cover is owed against what the
+contract paid in 533 cases from a random run, to the last unit. `test:mainnet` reads the real vaults and signs nothing.
+`test:demo` goes through the demo and the bot live on testnet with fresh wallets, about three minutes.
+
+The contracts, with Rust and [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30:
+
+```bash
+stellar contract build
+cargo test
+```
+
+There are 35 tests, each named after what it proves. One plays random savers, backers, thieves and
+bad days against the contract and checks after every step that no coin and no share is lost or made. To give it more to do:
+
+```bash
+RUNS=300 SEED=7 cargo test -p ratchet whatever
+```
+
+The bot, in `web/`. It makes its own testnet wallet on the first run:
+
+```bash
+npm run keeper
+```
+
+Your own copy on testnet, with a [Stellar CLI identity](https://developers.stellar.org/docs/tools/cli/cookbook/stellar-keys)
+that has 6,000 testnet XLM:
+
+```bash
+scripts/deploy-testnet.sh <identity>
+```
+
+## Repository
+
+```
+contracts/ratchet      the contract and its tests
+contracts/demo-vault   a small share vault with a hole in it, testnet only
+web                    the site (React, Vite) and its tests
+web/keeper             the bot
+scripts                testnet deploy, and the local copy of a mainnet vault
+deployments            testnet addresses and wasm hashes
+docs                   threat model
+```
+
+## What would come next
+
+Real money needs an audit first. After that: letting the backers' coins earn while they wait, one offer for
+several vaults, and vaults that hold a cover for all their savers at once.
+
+[MIT](LICENSE)

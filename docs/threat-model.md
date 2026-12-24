@@ -1,0 +1,72 @@
+# Threat model
+
+What could go wrong with Ratchet, what stops it, what is left over, and where it is tested. This covers the
+contract in [`contracts/ratchet`](../contracts/ratchet/src/lib.rs) and the site, on testnet. Nothing here has been
+audited, and nothing here has held real money.
+
+## What Ratchet holds and who may touch it
+
+The contract holds backers' coins and savers' shares. It has no admin and no upgrade function, so there is nobody to
+bribe, hack or ask for a favour. The waits are set when the contract is put up and never change.
+
+- Coins behind a running cover go to that cover's saver, or back to the offer when the cover ends. Nowhere else.
+- Shares go back to their owner, less the backer's fee and what the backer is owed after a recovery.
+- Free coins go back to the backer who put them there.
+
+`whatever_happens_nothing_is_lost_or_made` plays random savers, backers, falls, recoveries, frozen and silent vaults against
+the contract, and checks after every step that its balances equal what it owes, vault by vault.
+
+## The one thing it trusts
+
+Ratchet believes the vault. `convert_to_assets` is the vault's own word for what a share is worth, and the whole
+contract rests on that number being honest when it falls and hard to push within one transaction. This has consequences no
+code here can remove:
+
+- **A loss the vault hides is not paid.** In several vaults the coins sit in curators' wallets, and the curator reports what
+  they are worth.
+- **A vault that goes silent is not paid for.** No answer is no number. The shares and the backer's money come free after the
+  cover's end.
+- **A curator can fake a fall.** They could book a loss that didn't happen, collect on covers they hold themselves, and book
+  the money back later. The confirming day, and the 5% daily limit that some vaults have, make it slow and visible, not impossible.
+  This is the backer's risk, and the reason to back only vaults whose curators you would trust with a deposit.
+- **A thief can hold a cover.** Somebody who knows a hole can deposit, cover the shares, wait out the 7 days, rob the vault, their
+  own deposit included, and be paid up to half of that deposit on top. The coins locked behind that vault are the most this
+  can cost.
+
+A backer names the vault, so a fake vault hurts only the backer who chose it. Each offer's money stands apart:
+`the_loss_of_one_vault_never_touches_money_behind_another`.
+
+## Threats
+
+| Threat | What stops it | What is left over | Tested by |
+| --- | --- | --- | --- |
+| **Buying after the robbery,** before the vault writes it down | A cover starts 7 days after it is bought, and never if the number has slipped by then | A loss kept quiet for longer than 7 days, known to the buyer | `a_cover_bought_between_the_hack_and_the_slip_never_starts`, `no_cover_is_sold_once_the_number_has_slipped` |
+| **The backer runs** when news breaks | Money behind a cover is locked until the cover ends | None known | `a_backer_cannot_run_once_the_money_is_behind_a_cover` |
+| **A number pushed down for a moment** with a flash loan or a large trade | A fall has to last a day, and the best number shown in that day counts, not the worst | Somebody has to show the better number during that day. The bot does; a backer should run one too | `a_dip_that_comes_back_within_the_day_pays_nothing`, `the_best_price_of_the_day_counts_not_the_worst` |
+| **A number pushed up for a moment** | A cover's floor comes from the number at its start, and the peak is used only to notice a slip | A false peak blocks new covers for that vault for about a month. A cover bought and started at a false high would have too high a floor, so vaults whose number can be moved inside a transaction should not be backed | `a_vault_that_settled_lower_can_be_covered_again` |
+| **A loss booked in small steps,** or dragged past the end of the cover | Each confirmed step is paid. A fall that began under a cover keeps the cover open past its end | If a second fall begins after the end, settle the first one before it. The bot does | `a_loss_booked_five_percent_a_day_is_paid_in_parts_to_the_same_sum`, `a_slip_that_began_under_the_cover_is_paid_after_its_end_too` |
+| **Paid twice:** once by Ratchet, once when the vault recovers | What the number regains after a payment goes to the backer first, up to what they paid | A saver who takes the shares back before the recovery keeps both | `a_backer_gets_back_first_what_the_price_regains_after_a_payment` |
+| **The same shares covered twice** | Covered shares sit in the contract | None known | `covered_shares_cannot_be_covered_twice` |
+| **Betting on somebody else's loss** | Only real shares can be covered, for at most half of what they are worth | None known | `buying_signs_for_the_shares_and_nothing_else` |
+| **Locking a backer's money for nothing** by buying covers and never starting them | The fee runs from the purchase. Anyone may start a cover | A cover that never started because the number slipped costs nothing | `locking_a_backers_money_without_starting_is_not_free` |
+| **The vault freezes its shares** | Payments are in coins and go out all the same. The fee waits | The shares can't move until the vault lets them | `a_vault_that_froze_its_shares_does_not_stop_the_payment` |
+| **The vault stops answering** | The saver can close as long as the shares themselves can move. Once the cover is over and nothing has changed for 30 days, anyone can free the backer's money | Nothing is paid for silence | `a_vault_that_stops_answering_does_not_keep_the_shares`, `a_vault_that_goes_silent_in_a_slip_does_not_keep_the_backers_money` |
+| **The saver can't receive the coin,** for lack of a trustline | The payment is written down and waits for `collect` | None known | `a_payment_nobody_can_receive_waits_and_holds_nothing_up` |
+| **Nobody presses** | `report`, `settle`, `start` and `release` are open to anyone, and [the bot](../web/keeper) calls them | A fall counts from the first `report`. If nobody shows it before the cover ends, it is not paid | `only_a_cover_that_ran_out_can_be_released_by_others` |
+| **A coin that lies about transfers,** or keeps a part of each | Nothing. The backer chooses the vault and with it the coin | Offers in such a coin can come up short, and they share the contract's balance of that coin | |
+| **The site or the wallet asks for something else** | The site reads the request before the wallet sees it, and again when it comes back: one call, these amounts, these addresses, a small network fee | A site other than this one may skip the check. Read what your wallet shows | `guard.test.ts` |
+
+## Checked against itself
+
+The tests were tested: 30 mistakes were planted in the contract, one at a time, such as a wrong comparison, a missing signature or a payment
+handed out twice. 29 were caught. The last one removes a check that can't decide anything, because a cover can't start during a slip.
+The line stays, with a comment, because it says what is meant.
+
+What the page says a cover is owed is computed in the browser. A test holds that arithmetic against 533 cases written down by
+the contract's own random run.
+
+## Not done
+
+- No audit.
+- Not run with real wallets, only with the test wallet made in the browser.
+- No legal advice was taken on what a cover like this is called where you live.

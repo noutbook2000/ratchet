@@ -152,12 +152,12 @@ export const due = (owner: string, asset: string) => read<bigint>('due', [sv.add
 
 /** The newest offers and covers. The contract numbers them from one. */
 const MOST = 150;
-const newest = (count: bigint) => Array.from({ length: Math.min(MOST, Number(count)) }, (_, i) => count - BigInt(i));
-export async function everything() {
+const newest = (count: bigint, most: number) => Array.from({ length: Math.min(most, Number(count)) }, (_, i) => count - BigInt(i));
+export async function everything(most = MOST) {
   const [offers, covers] = await read<[bigint, bigint]>('counts');
   const [o, c] = await Promise.all([
-    Promise.all(newest(offers).map(async (id) => ({ id, ...(await getOffer(id)) }))),
-    Promise.all(newest(covers).map(async (id) => ({ id, cover: await getCover(id) }))),
+    Promise.all(newest(offers, most).map(async (id) => ({ id, ...(await getOffer(id)) }))),
+    Promise.all(newest(covers, most).map(async (id) => ({ id, cover: await getCover(id) }))),
   ]);
   return { offers: o, covers: c.flatMap(({ id, cover }) => (cover ? [{ id, ...cover }] : [])) };
 }

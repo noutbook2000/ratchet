@@ -24,6 +24,21 @@ and had the rope cut. A spring caught the toothed rails and the platform dropped
   <img src="docs/img/demo.jpg" width="49%" alt="The demo after a robbery: the first saver has 475.60 at the bottom of the shaft, the second has 975.60, held by a white spring">
 </p>
 
+## Who it is for
+
+**A small shop** keeps 10,000 USDC of spare cash in a vault like sentUSDC, because it earns there. The owner has no
+time to follow what the curator lends to. At 2% a year a cover costs about 200 USDC, taken from the shares. Say the
+vault then loses 45%. Without a cover 5,500 are left. With one it is 9,900: the contract sends the other 4,400, and
+there is no form to fill in.
+
+**Somebody who knows that vault well** locks 5,000 USDC behind the shop and earns those 200, which is 4% a year. In the
+bad case above, 4,400 of the 5,000 are gone. So the people who back a vault are the ones who have read what it does.
+
+**A wallet or an app** that offers vaults can put "with a cover" beside "deposit". Buying one is a single call that the
+saver signs, and the contract needs nobody's permission.
+
+These are the people we built it for, not customers we have. Ratchet runs on testnet with play money.
+
 ## A robbery that already happened
 
 These are from one run of the demo on testnet, on December 24, 2026. Two savers had 1,000 XLM each in the same vault.

@@ -4,9 +4,19 @@ import type { xdr } from '@stellar/stellar-sdk';
 import { create, ContractError, invoke, sv, type Signer } from './soroban';
 import { TESTNET, testnet } from './config';
 import { assertExactly, assertSigned, type Call } from './guard';
+import { shareNow, type Bond } from './state';
 
 // What the contract keeps. Names and types follow contracts/ratchet/src/lib.rs.
-export type Offer = { backer: string; vault: string; asset: string; fee_bps: number; free: bigint; locked: bigint; until: bigint };
+export type Offer = {
+  backer: string;
+  vault: string;
+  asset: string;
+  bond: string;
+  fee_bps: number;
+  free: bigint;
+  locked: bigint;
+  until: bigint;
+};
 export type Cover = {
   owner: string;
   offer: bigint;
@@ -19,6 +29,8 @@ export type Cover = {
   entry: bigint;
   floor: bigint;
   limit: bigint;
+  bond: bigint;
+  rate: bigint;
   paid: bigint;
   fee_from: bigint;
 };
@@ -34,6 +46,8 @@ export type Watch = {
 };
 /** The contract asks for the worth of this many of the vault's smallest units. */
 export const PRICE_UNIT = 1_000_000_000_000n;
+/** So many times what they have to cover are locked when shares stand behind it. */
+export const SPARE = 1.25;
 const YEAR = 31_536_000;
 
 const SAID: Record<number, string> = {
@@ -42,16 +56,19 @@ const SAID: Record<number, string> = {
   3: 'This offer ends before a cover that long would.',
   4: 'This offer or cover is not there any more.',
   5: 'The offer has less free money than this needs.',
-  6: 'The vault’s number is below its best, so no new cover starts now.',
+  6: 'The number is below its best, the vault’s own or that of the shares behind it, so no new cover starts now.',
   7: 'The vault did not say what a share is worth.',
   8: 'The waiting time is not over yet.',
   9: 'This cover has already started.',
   10: 'This cover is still running.',
+  11: 'Shares of that vault can’t stand behind this one.',
 };
 /** A plain sentence for anything that went wrong. */
 export function explain(e: unknown): string {
   if (e instanceof ContractError) return (e.code && SAID[e.code]) || 'The contract said no. Look again at the amounts.';
-  if (e instanceof Error && e.message.length < 200) return e.message;
+  // What the browser itself says about a lost connection helps nobody.
+  const lost = e instanceof TypeError || e instanceof DOMException;
+  if (e instanceof Error && !lost && e.message.length < 200) return e.message;
   return 'The network did not take that one. Try again.';
 }
 
@@ -77,7 +94,13 @@ async function send(signer: Signer, contract: string, fn: string, args: Arg[], a
       return signed;
     },
   };
-  return invoke(testnet, guarded, contract, fn, args.map(([, val]) => val));
+  return invoke(
+    testnet,
+    guarded,
+    contract,
+    fn,
+    args.map(([, val]) => val),
+  );
 }
 const ratchet = () => {
   if (!TESTNET.ratchet) throw new Error('Ratchet is not on testnet yet.');
@@ -93,6 +116,10 @@ export const deposit = (signer: Signer, vault: string, coins: bigint) =>
 export const redeem = (signer: Signer, vault: string, shares: bigint) => send(signer, vault, 'redeem', [who(signer.address), amount(shares)], []);
 /** The hole the demo vault has on purpose. */
 export const rob = (signer: Signer, vault: string, bps: number) => send(signer, vault, 'rob', [who(signer.address), short(bps)], []);
+
+/** Coins given to a vault without a deposit are what it earns. */
+export const gift = (signer: Signer, to: string, coins: bigint) =>
+  send(signer, TESTNET.coin, 'transfer', [who(signer.address), who(to), amount(coins)], []);
 
 export const balance = (token: string, address: string) => testnet.read<bigint>(token, 'balance', [sv.addr(address)]);
 export const worth = (vault: string, shares: bigint) => testnet.read<bigint>(vault, 'convert_to_assets', [sv.i128(shares)]);
@@ -110,6 +137,18 @@ export async function makeOffer(signer: Signer, vault: string, coins: bigint, fe
   );
   return { hash: sent.hash, id: idOf(sent) };
 }
+/** Locks shares of another vault instead of coins. They go on earning there. */
+export async function pledge(signer: Signer, vault: string, bond: string, shares: bigint, feeBps: number, until: number) {
+  const sent = await send(
+    signer,
+    ratchet(),
+    'pledge',
+    [who(signer.address), who(vault), who(bond), amount(shares), short(feeBps), long(until)],
+    [moves(bond, signer.address, ratchet(), shares)],
+  );
+  return { hash: sent.hash, id: idOf(sent) };
+}
+export const inShares = (o: Offer) => o.bond !== o.asset;
 export const takeBack = (signer: Signer, offer: bigint, coins: bigint) => send(signer, ratchet(), 'take_back', [long(offer), amount(coins)], []);
 
 // ───────────── the saver ─────────────
@@ -139,9 +178,9 @@ export const collect = (signer: Signer, owner: string, asset: string) => send(si
 
 // ───────────── reading ─────────────
 
-const read = <T,>(fn: string, args: xdr.ScVal[] = []) => testnet.read<T>(ratchet(), fn, args);
+const read = <T>(fn: string, args: xdr.ScVal[] = []) => testnet.read<T>(ratchet(), fn, args);
 /** A closed cover is gone from the ledger. That is an answer, not a fault. */
-const orGone = <T,>(p: Promise<T>) =>
+const orGone = <T>(p: Promise<T>) =>
   p.catch((e) => {
     if (e instanceof ContractError && e.code === 4) return null;
     throw e;
@@ -149,6 +188,17 @@ const orGone = <T,>(p: Promise<T>) =>
 export const getOffer = (id: bigint) => read<Offer>('get_offer', [sv.u64(id)]);
 export const getCover = (id: bigint) => orGone(read<Cover>('get_cover', [sv.u64(id)]));
 export const watching = (vault: string) => read<Watch | null | undefined>('watching', [sv.addr(vault)]);
+/** How a vault stands whose shares are behind covers. Null when the contract has never looked at it. */
+export async function standing(vault: string): Promise<Bond | null> {
+  const [w, says] = await Promise.all([watching(vault), priceOf(vault)]);
+  return w ? shareNow(w, says) : null;
+}
+/** What a vault says now, or null when it says nothing. */
+export const priceOf = (vault: string) =>
+  testnet.read<bigint>(vault, 'convert_to_assets', [sv.i128(PRICE_UNIT)]).catch((e) => {
+    if (e instanceof ContractError) return null;
+    throw e;
+  });
 export const due = (owner: string, asset: string) => read<bigint>('due', [sv.addr(owner), sv.addr(asset)]);
 
 /** About an hour of ledgers. */
@@ -177,4 +227,6 @@ export async function everything(most = MOST) {
 }
 
 export const perYear = (feeBps: number) => feeBps / 100;
+/** The fee for a year on this much locked, when covers stand on all of it. A coin covers two coins of deposits, shares a quarter less. */
+export const yearlyFee = (locked: number, percent: number, shares: boolean) => (locked / (shares ? SPARE : 1)) * 2 * (percent / 100);
 export const feeFor = (shares: number, feeBps: number, seconds: number) => (shares * feeBps * seconds) / (10_000 * YEAR);

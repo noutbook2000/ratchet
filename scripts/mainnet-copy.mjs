@@ -48,6 +48,9 @@ for (let from = latestLedger - 9_000; !holder && from > oldestLedger; from -= 9_
 }
 if (!holder) throw new Error('nobody with shares found');
 await call(vault, 'transfer', adr(holder[0]), adr(vault), i128(1));
+// Turning shares into coins touches entries of its own. Not every vault has coins at hand for it.
+const [shares, self] = [i128(enough / 10_000n), adr(holder[0])];
+await call(vault, 'redeem', shares, self, self, self).catch((e) => console.log('no redeeming:', e.message.slice(0, 80)));
 
 // The wallet with the most of the vault's money: the operator can book a loss there.
 let biggest = [null, 0n];

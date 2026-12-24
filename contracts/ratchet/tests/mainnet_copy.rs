@@ -2,7 +2,7 @@
 //! built Ratchet wasm. Where a curator's wallet holds the money, the vault's operator books a loss the
 //! way the vault allows it; where the vault itself holds it, the coins leave. Nothing is sent anywhere.
 //! It needs a copy made by `scripts/mainnet-copy.mjs`:
-//!   MAINNET_COPY=<file> RATCHET_WASM=<file> cargo test --test mainnet_copy -- --ignored --nocapture
+//!   MAINNET_COPY=<file> RATCHET_WASM=<file> cargo test --test mainnet_copy a_real -- --ignored --nocapture
 use ratchet::{RatchetClient, Rules, UNIT};
 use soroban_ledger_snapshot::LedgerSnapshot;
 use soroban_sdk::{
@@ -20,15 +20,16 @@ fn bytes(hex: &str) -> std::vec::Vec<u8> {
     (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
 }
 
-#[test]
-#[ignore = "needs a copy of mainnet entries"]
-fn a_real_vault_books_a_loss_and_the_saver_is_paid() {
-    let file = std::fs::read_to_string(std::env::var("MAINNET_COPY").unwrap()).unwrap();
-    let wasm = std::fs::read(std::env::var("RATCHET_WASM").unwrap()).unwrap();
-    let rows: std::vec::Vec<std::vec::Vec<&str>> = file.lines().map(|l| l.split(' ').collect()).collect();
-    let row = |kind: &str| rows.iter().find(|r| r[0] == kind).unwrap();
+type Rows<'a> = std::vec::Vec<std::vec::Vec<&'a str>>;
+fn rows_of(text: &str) -> Rows<'_> {
+    text.lines().map(|l| l.split(' ').collect()).collect()
+}
 
-    let ledger = row("ledger");
+/// A local network with everything from the files these variables name.
+fn copied(files: &[&str]) -> (Env, std::vec::Vec<std::string::String>) {
+    let text: std::vec::Vec<_> = files.iter().map(|f| std::fs::read_to_string(std::env::var(f).unwrap()).unwrap()).collect();
+    let first = rows_of(&text[0]);
+    let ledger = first.iter().find(|r| r[0] == "ledger").unwrap();
     let mut copy = LedgerSnapshot {
         protocol_version: 30,
         sequence_number: ledger[1].parse().unwrap(),
@@ -39,16 +40,28 @@ fn a_real_vault_books_a_loss_and_the_saver_is_paid() {
         max_entry_ttl: 3_110_400,
         ..Default::default()
     };
-    for r in rows.iter().filter(|r| r[0] == "entry") {
-        let key = LedgerKey::from_xdr(bytes(r[1]), Limits::none()).unwrap();
-        let data = LedgerEntryData::from_xdr(bytes(r[2]), Limits::none()).unwrap();
-        let entry = LedgerEntry { last_modified_ledger_seq: 0, data, ext: LedgerEntryExt::V0 };
-        let until = r[3].parse::<u32>().ok().filter(|l| *l > 0);
-        copy.ledger_entries.push((Box::new(key), (Box::new(entry), until)));
+    let mut seen = std::collections::HashSet::new();
+    for t in &text {
+        for r in rows_of(t).iter().filter(|r| r[0] == "entry" && seen.insert(r[1].to_string())) {
+            let key = LedgerKey::from_xdr(bytes(r[1]), Limits::none()).unwrap();
+            let data = LedgerEntryData::from_xdr(bytes(r[2]), Limits::none()).unwrap();
+            let entry = LedgerEntry { last_modified_ledger_seq: 0, data, ext: LedgerEntryExt::V0 };
+            let until = r[3].parse::<u32>().ok().filter(|l| *l > 0);
+            copy.ledger_entries.push((Box::new(key), (Box::new(entry), until)));
+        }
     }
-
     let e = Env::from_ledger_snapshot(copy);
     e.mock_all_auths();
+    (e, text)
+}
+
+#[test]
+#[ignore = "needs a copy of mainnet entries"]
+fn a_real_vault_books_a_loss_and_the_saver_is_paid() {
+    let (e, text) = copied(&["MAINNET_COPY"]);
+    let rows = rows_of(&text[0]);
+    let row = |kind: &str| rows.iter().find(|r| r[0] == kind).unwrap();
+    let wasm = std::fs::read(std::env::var("RATCHET_WASM").unwrap()).unwrap();
     let at = |r: &std::vec::Vec<&str>| Address::from_str(&e, r[1]);
     let (vault, asset, holder) = (at(row("vault")), at(row("asset")), at(row("holder")));
     let mut out: i128 = row("wallet")[2].parse().unwrap();
@@ -58,7 +71,7 @@ fn a_real_vault_books_a_loss_and_the_saver_is_paid() {
     let price = || -> i128 { e.invoke_contract(&vault, &Symbol::new(&e, "convert_to_assets"), vec![&e, UNIT.into_val(&e)]) };
     let pass = |s: u64| e.ledger().set_timestamp(e.ledger().timestamp() + s);
 
-    let rules = Rules { wait: 7 * DAY, confirm: DAY, tail: 30 * DAY };
+    let rules = Rules { wait: 7 * DAY, confirm: DAY, tail: 30 * DAY, bonds: vec![&e] };
     let id = e.register(wasm.as_slice(), (rules,));
     let r = RatchetClient::new(&e, &id);
     let (backer, saver, thief) = (Address::generate(&e), Address::generate(&e), Address::generate(&e));
@@ -109,4 +122,62 @@ fn a_real_vault_books_a_loss_and_the_saver_is_paid() {
     assert!(share.balance(&saver) > 9_980 * unit);
     assert_eq!(share.balance(&id), 0);
     assert_eq!(coin.balance(&id), r.get_offer(&offer).free);
+}
+
+/// Shares of one real vault stand behind another, and the saver turns what they are paid into coins.
+/// It needs a copy of each: `MAINNET_COPY` is the vault that falls, `MAINNET_BOND` the one behind it.
+#[test]
+#[ignore = "needs copies of two mainnet vaults"]
+fn shares_of_one_real_vault_pay_for_the_fall_of_another() {
+    let (e, text) = copied(&["MAINNET_COPY", "MAINNET_BOND"]);
+    let (one, two) = (rows_of(&text[0]), rows_of(&text[1]));
+    let at = |rows: &Rows, kind: &str| Address::from_str(&e, rows.iter().find(|r| r[0] == kind).unwrap()[1]);
+    let (vault, bond) = (at(&one, "vault"), at(&two, "vault"));
+    let wasm = std::fs::read(std::env::var("RATCHET_WASM").unwrap()).unwrap();
+    let (share, second) = (TokenClient::new(&e, &vault), TokenClient::new(&e, &bond));
+    let coin = TokenClient::new(&e, &at(&one, "asset"));
+    let price = |v: &Address| -> i128 { e.invoke_contract(v, &Symbol::new(&e, "convert_to_assets"), vec![&e, UNIT.into_val(&e)]) };
+    let pass = |s: u64| e.ledger().set_timestamp(e.ledger().timestamp() + s);
+
+    let rules = Rules { wait: 7 * DAY, confirm: DAY, tail: 30 * DAY, bonds: vec![&e, bond.clone()] };
+    let id = e.register(wasm.as_slice(), (rules,));
+    let r = RatchetClient::new(&e, &id);
+    let (backer, saver, thief) = (Address::generate(&e), Address::generate(&e), Address::generate(&e));
+    let unit = 10_i128.pow(share.decimals());
+    share.transfer(&at(&one, "holder"), &saver, &(10_000 * unit));
+    second.transfer(&at(&two, "holder"), &backer, &(10_000 * unit));
+
+    let offer = r.pledge(&backer, &vault, &bond, &(10_000 * unit), &200, &(e.ledger().timestamp() + 300 * DAY));
+    let cover = r.buy(&saver, &offer, &(10_000 * unit), &(90 * DAY));
+    let buying = e.cost_estimate().resources().instructions;
+    pass(7 * DAY);
+    r.start(&cover);
+    let (first, worth) = (price(&vault), price(&bond));
+    let c = r.get_cover(&cover);
+    // A quarter more than the limit, at the bond's own price.
+    assert!((c.bond * worth / UNIT - c.limit * 5 / 4).abs() <= 1);
+
+    // Three quarters of the coins in the vault are gone. That is a small fall where most of them are lent out.
+    coin.transfer(&vault, &thief, &(coin.balance(&vault) * 3 / 4));
+    r.report(&vault);
+    pass(DAY);
+    let paid = r.settle(&cover);
+    let settling = e.cost_estimate().resources().instructions;
+    let lost = r.get_cover(&cover).shares * (c.floor - price(&vault)) / UNIT;
+    assert_eq!(paid, lost.min(c.limit));
+    let got = second.balance(&saver);
+    assert!((got * worth / UNIT - paid).abs() <= 1);
+
+    let args = vec![&e, got.into_val(&e), saver.into_val(&e), saver.into_val(&e), saver.into_val(&e)];
+    let coins: i128 = e.invoke_contract(&bond, &Symbol::new(&e, "redeem"), args);
+    assert_eq!(coin.balance(&saver), coins);
+    assert!((coins - paid).abs() <= paid / 1_000, "{coins} {paid}");
+    r.close(&cover);
+    r.take_back(&offer, &r.get_offer(&offer).free);
+    assert_eq!(second.balance(&backer), 10_000 * unit - got);
+    assert_eq!((share.balance(&id), second.balance(&id)), (0, 0));
+    println!(
+        "number {first} to {}; paid {:.2} in the other vault's shares, {:.2} coins after redeeming; buying {buying} instructions, settling {settling}",
+        price(&vault), paid as f64 / COIN as f64, coins as f64 / COIN as f64,
+    );
 }

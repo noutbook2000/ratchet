@@ -6,15 +6,15 @@ audited, and nothing here has held real money.
 
 ## What Ratchet holds and who may touch it
 
-The contract holds backers' coins and savers' shares. It has no admin and no upgrade function, so there is nobody to
+The contract holds backers' coins or shares, and savers' shares. It has no admin and no upgrade function, so there is nobody to
 bribe, hack or ask for a favour. The waits are set when the contract is put up and never change.
 
-- Coins behind a running cover go to that cover's saver, or back to the offer when the cover ends. Nowhere else.
+- What stands behind a running cover goes to that cover's saver, or back to the offer when the cover ends. Nowhere else.
 - Shares go back to their owner, less the backer's fee and what the backer is owed after a recovery.
-- Free coins go back to the backer who put them there.
+- What no cover stands on goes back to the backer who put it there.
 
 `whatever_happens_nothing_is_lost_or_made` plays random savers, backers, falls, recoveries, frozen and silent vaults against
-the contract, and checks after every step that its balances equal what it owes, vault by vault.
+the contract, with coins and with shares behind the covers, and checks after every step that its balances equal what it owes, vault by vault.
 
 ## The one thing it trusts
 
@@ -33,6 +33,9 @@ code here can remove:
   own deposit included, and be paid up to half of that deposit on top. The coins locked behind that vault are the most this
   can cost.
 
+- **The same goes for a vault whose shares stand behind a cover.** Its number is believed too, and here a false one would hurt the
+  saver. That is why a backer can't name just any: the list is set when the contract is put up, and nobody can add to it.
+
 A backer names the vault, so a fake vault hurts only the backer who chose it. Each offer's money stands apart:
 `the_loss_of_one_vault_never_touches_money_behind_another`.
 
@@ -46,6 +49,10 @@ A backer names the vault, so a fake vault hurts only the backer who chose it. Ea
 | **A number pushed up for a moment** | A cover's floor comes from the number at its start, and the peak is used only to notice a slip | A false peak blocks new covers for that vault for about a month. A cover bought and started at a false high would have too high a floor, so vaults whose number can be moved inside a transaction should not be backed | `a_vault_that_settled_lower_can_be_covered_again` |
 | **A loss booked in small steps,** or dragged past the end of the cover | Each confirmed step is paid. A fall that began under a cover keeps the cover open past its end | If a second fall begins after the end, settle the first one before it. The bot does | `a_loss_booked_five_percent_a_day_is_paid_in_parts_to_the_same_sum`, `a_slip_that_began_under_the_cover_is_paid_after_its_end_too` |
 | **Paid twice:** once by Ratchet, once when the vault recovers | What the number regains after a payment goes to the backer first, up to what they paid | A saver who takes the shares back before the recovery keeps both | `a_backer_gets_back_first_what_the_price_regains_after_a_payment` |
+| **The shares behind a cover fall too,** alone or together with the vault | A quarter more than needed is locked, so a fall of a fifth still pays in full. Shares that slipped before the start never start a cover | After a fall of more than a fifth the saver gets what is there, which is less. Vaults with alike code or the same curator can fall together. A saver can choose a cover that stands on coins | `a_bond_that_fell_a_fifth_still_pays_in_full`, `a_bond_that_fell_by_half_goes_whole_and_pays_what_it_is_worth`, `a_bond_that_slipped_or_went_silent_while_the_cover_waited_lets_the_saver_go_for_free`, `a_bond_that_settled_too_low_while_the_cover_waited_does_not_start_it` |
+| **The number of those shares pushed up** to lock or hand over fewer of them | They count at the lowest of three numbers: at the purchase, at the start and at the payment. If the number falls back during the wait, the cover never starts | A number held up for the whole wait would pass. Vaults whose number can be moved do not belong on the list | `a_bond_whose_number_was_pushed_up_for_the_purchase_never_starts_a_cover`, `pushing_the_bonds_number_up_before_a_payment_saves_the_backer_nothing` |
+| **A vault standing behind itself,** or behind a vault on another coin | The contract refuses both, and any vault that is not on its list | None known | `only_listed_shares_on_the_same_coin_can_stand_behind_a_vault` |
+| **The shares behind a cover freeze or their vault falls silent** when they are needed | A silent vault counts at the last number it showed. Frozen shares are written down for `collect` | The last number may be too high, and frozen shares are of use only once they move again | `a_bond_that_went_silent_pays_at_the_last_number_it_showed`, `a_frozen_bond_is_written_down_and_collected_later` |
 | **The same shares covered twice** | Covered shares sit in the contract | None known | `covered_shares_cannot_be_covered_twice` |
 | **Betting on somebody else's loss** | Only real shares can be covered, for at most half of what they are worth | None known | `buying_signs_for_the_shares_and_nothing_else` |
 | **Locking a backer's money for nothing** by buying covers and never starting them | The fee runs from the purchase. Anyone may start a cover | A cover that never started because the number slipped costs nothing | `locking_a_backers_money_without_starting_is_not_free` |
@@ -64,11 +71,14 @@ A backer names the vault, so a fake vault hurts only the backer who chose it. Ea
 
 ## Checked against itself
 
-The tests were tested: 30 mistakes were planted in the contract, one at a time, such as a wrong comparison, a missing signature or a payment
+The tests were tested. In the first version 30 mistakes were planted in the contract, one at a time, such as a wrong comparison, a missing signature or a payment
 handed out twice. 29 were caught. The last one removes a check that can't decide anything, because a cover can't start during a slip.
 The line stays, with a comment, because it says what is meant.
 
-What the page says a cover is owed is computed in the browser. A test holds that arithmetic against 533 cases written down by
+When shares as a bond came, 25 more were planted in that part: a missing spare, a price taken from the wrong moment, a check of the list
+left out. All 25 were caught.
+
+What the page says a cover is owed is computed in the browser. A test holds that arithmetic against 470 cases written down by
 the contract's own random run.
 
 ## Not done

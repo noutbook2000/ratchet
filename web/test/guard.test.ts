@@ -6,11 +6,24 @@ import { Keypair, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { assertExactly, assertSigned, type Call, UnsafeRequest } from '../src/lib/guard';
 import { COIN, contract, owner, ownerKey, RATCHET, request, thief, VAULT } from './requests';
 
-const move = (token: string, from: string, to: string, v: bigint, inner: Call[] = []): Call => ({ contract: token, fn: 'transfer', args: [from, to, v], inner });
+const move = (token: string, from: string, to: string, v: bigint, inner: Call[] = []): Call => ({
+  contract: token,
+  fn: 'transfer',
+  args: [from, to, v],
+  inner,
+});
 const shares = move(VAULT, owner, RATCHET, 1_000n);
-const buy = (inner: Call[] = [shares], over: Partial<Call> = {}): Call => ({ contract: RATCHET, fn: 'buy', args: [owner, 1n, 1_000n, 30n], inner, ...over });
-const check = (call: Call, roots: Call[], signs = true, how = {}, asked = buy()) => () =>
-  assertExactly(request(call, roots, how), Networks.TESTNET, asked, signs);
+const buy = (inner: Call[] = [shares], over: Partial<Call> = {}): Call => ({
+  contract: RATCHET,
+  fn: 'buy',
+  args: [owner, 1n, 1_000n, 30n],
+  inner,
+  ...over,
+});
+const check =
+  (call: Call, roots: Call[], signs = true, how = {}, asked = buy()) =>
+  () =>
+    assertExactly(request(call, roots, how), Networks.TESTNET, asked, signs);
 const refused = (name: string, ...a: Parameters<typeof check>) => test(name, () => assert.throws(check(...a), UnsafeRequest));
 
 test('lets through exactly the cover that was asked for', check(buy(), [buy()]));
@@ -29,6 +42,14 @@ refused('refuses another offer', buy([shares], { args: [owner, 2n, 1_000n, 30n] 
 refused('refuses another contract', buy([shares], { contract: contract(7) }), [buy()]);
 refused('refuses another function', buy([shares], { fn: 'close' }), [buy()]);
 refused('refuses two calls in one transaction', buy(), [buy()], true, { twice: true });
+
+const RESERVE = contract(4);
+const pledge = (inner: Call[], bond = RESERVE): Call => ({ contract: RATCHET, fn: 'pledge', args: [owner, VAULT, bond, 1_000n, 200, 30n], inner });
+const behind = pledge([move(RESERVE, owner, RATCHET, 1_000n)]);
+test('lets through exactly the shares that were to stand behind a vault', check(behind, [behind], true, {}, behind));
+refused('refuses to lock coins when shares were to be locked', behind, [pledge([move(COIN, owner, RATCHET, 1_000n)])], true, {}, behind);
+refused('refuses shares that move and coins on top', behind, [pledge([move(RESERVE, owner, RATCHET, 1_000n), steal])], true, {}, behind);
+refused('refuses another vault behind it than the one that was named', pledge([], contract(5)), [behind], true, {}, behind);
 
 const start: Call = { contract: RATCHET, fn: 'settle', args: [7n], inner: [] };
 test('a step anyone may take asks for no approval', check(start, [], false, {}, start));

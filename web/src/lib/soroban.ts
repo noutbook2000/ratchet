@@ -1,15 +1,4 @@
-import {
-  Account,
-  Address,
-  Contract,
-  Keypair,
-  nativeToScVal,
-  Operation,
-  rpc,
-  scValToNative,
-  TransactionBuilder,
-  xdr,
-} from '@stellar/stellar-sdk';
+import { Account, Address, Contract, Keypair, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from '@stellar/stellar-sdk';
 
 // ───────────── ScVal helpers ─────────────
 
@@ -211,13 +200,7 @@ export async function create(chain: Chain, signer: Signer, codeHash: string, arg
   return { hash, address: String(result) };
 }
 
-export async function invoke(
-  chain: Chain,
-  signer: Signer,
-  contractId: string,
-  method: string,
-  args: xdr.ScVal[],
-): Promise<Sent> {
+export async function invoke(chain: Chain, signer: Signer, contractId: string, method: string, args: xdr.ScVal[]): Promise<Sent> {
   for (let turn = 1; ; turn++) {
     const signed = await signer.sign(await prepare(chain, signer.address, contractId, method, args), chain.passphrase);
     try {
@@ -237,6 +220,16 @@ function why(refusal: unknown): string {
   }
 }
 
+/** Asks until the transaction is on the ledger. A question that got lost on the way is asked again: the transaction is on its way. */
+async function landed(server: rpc.Server, hash: string) {
+  for (let turn = 0; turn < 40; turn++) {
+    const done = await server.getTransaction(hash).catch(() => null);
+    if (done && done.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return done;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error('The network has not answered yet. Look again in a minute before you press again.');
+}
+
 /** Sends a signed transaction and waits until it is on the ledger. */
 export async function submit(chain: Chain, signedXdr: string): Promise<Sent> {
   const signed = TransactionBuilder.fromXDR(signedXdr, chain.passphrase);
@@ -249,13 +242,7 @@ export async function submit(chain: Chain, signedXdr: string): Promise<Sent> {
   if (sent.status === 'ERROR' || sent.status === 'TRY_AGAIN_LATER') {
     throw new Error(`The network refused the transaction (${sent.status}). Try again in a few seconds.`);
   }
-  const done = await server.pollTransaction(sent.hash, {
-    attempts: 40,
-    sleepStrategy: () => 1500,
-  });
-  if (done.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
-    throw new Error('The network has not answered yet. Look again in a minute before you press again.');
-  }
+  const done = await landed(server, sent.hash);
   // One that failed has used up its number too.
   if ('source' in signed) lastSent.set(numberKey(chain, signed.source), BigInt(signed.sequence));
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Overtaken();

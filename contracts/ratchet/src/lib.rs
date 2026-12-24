@@ -2,13 +2,16 @@
 //! Ratchet covers deposits in share vaults.
 //!
 //! A vault says what one of its shares is worth. That number should only go up. When it slips and
-//! stays down, Ratchet pays the saver the difference from money a backer locked beforehand. Nobody
+//! stays down, Ratchet pays the saver the difference from what a backer locked beforehand. Nobody
 //! files a claim and nobody judges one: the contract reads the number itself.
+//!
+//! A backer locks coins, or shares of another vault that runs on the same coin. Such shares go on
+//! earning while they are locked, and their worth is read the same way.
 //!
 //! There is no admin, no upgrade function and no price oracle.
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
-    token::TokenClient, vec, Address, Env, IntoVal, Symbol,
+    token::TokenClient, vec, Address, Env, IntoVal, Symbol, Vec,
 };
 
 #[cfg(test)]
@@ -20,6 +23,8 @@ pub const UNIT: i128 = 1_000_000_000_000;
 pub const FLOOR_BPS: i128 = 9_900;
 /// A cover pays back at most half of what the shares were worth when it began.
 pub const LIMIT_BPS: i128 = 5_000;
+/// Shares put up as a bond can slip too, so there are a quarter more of them than the limit needs.
+pub const SPARE_BPS: i128 = 12_500;
 const BPS: i128 = 10_000;
 const YEAR: i128 = 31_536_000;
 /// Nothing smaller than one coin (with seven decimals) is worth covering.
@@ -45,9 +50,11 @@ pub enum Error {
     AlreadyStarted = 9,
     /// The cover is still running, or a slip that began under it is not over.
     StillRunning = 10,
+    /// These shares can't stand behind this vault.
+    BadBond = 11,
 }
 
-/// How long things take, in seconds. Set once, when the contract is deployed.
+/// How long things take, in seconds, and what counts as a bond. Set once, when the contract is deployed.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rules {
@@ -57,17 +64,23 @@ pub struct Rules {
     pub confirm: u64,
     /// A slip is over when the number has not fallen any further for this long.
     pub tail: u64,
+    /// The vaults whose shares a backer may lock instead of coins. A saver is paid in them, so a
+    /// backer can't name just any.
+    pub bonds: Vec<Address>,
 }
 
-/// Money a backer puts behind one vault.
+/// What a backer puts behind one vault.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
     pub backer: Address,
     pub vault: Address,
     pub asset: Address,
+    /// What is locked: the vault's coin itself, or shares of another vault that runs on it.
+    pub bond: Address,
     /// The fee, in hundredths of a percent of the covered shares per year.
     pub fee_bps: u32,
+    /// In units of the bond, like `locked`.
     pub free: i128,
     pub locked: i128,
     /// No cover from this offer runs past this time.
@@ -91,8 +104,13 @@ pub struct Cover {
     pub entry: i128,
     /// Falls below this price are paid. It moves down with every payment.
     pub floor: i128,
-    /// What is left of the backer's money behind this cover.
+    /// The most that can still be paid, in coins.
     pub limit: i128,
+    /// What is locked for that, in units of the bond.
+    pub bond: i128,
+    /// What `UNIT` of the bond counts for, in coins: its price at the purchase, or at the start if that
+    /// was lower. It never counts for more, so nobody gains by pushing its number up.
+    pub rate: i128,
     pub paid: i128,
     /// The fee is paid up to here. It runs from the purchase, and stops with the limit or the end.
     pub fee_from: u64,
@@ -139,6 +157,7 @@ pub struct Offered {
     #[topic]
     pub backer: Address,
     pub offer: u64,
+    pub bond: Address,
     pub amount: i128,
     pub fee_bps: u32,
 }
@@ -176,8 +195,12 @@ pub struct Paid {
     #[topic]
     pub owner: Address,
     pub cover: u64,
+    /// In coins.
     pub amount: i128,
     pub price: i128,
+    pub bond: Address,
+    /// What was handed over, in units of the bond.
+    pub handed: i128,
 }
 #[contractevent(topics = ["closed"])]
 pub struct Closed {
@@ -208,24 +231,23 @@ impl Ratchet {
         if amount < SMALLEST {
             panic_with_error!(&e, Error::BadAmount);
         }
-        if fee_bps == 0 || fee_bps as i128 > BPS {
-            panic_with_error!(&e, Error::BadPrice);
+        let asset = coin_of(&e, &vault);
+        stand_behind(&e, backer, vault, asset.clone(), asset, amount, fee_bps, until)
+    }
+
+    /// Puts shares of the vault `bond` behind `vault`. They go on earning for the backer, and pay for a
+    /// fall at their own price.
+    pub fn pledge(e: Env, backer: Address, vault: Address, bond: Address, shares: i128, fee_bps: u32, until: u64) -> u64 {
+        backer.require_auth();
+        let asset = coin_of(&e, &vault);
+        // A vault can't answer for itself: its shares fall exactly when they are needed.
+        if bond == vault || !rules(&e).bonds.contains(&bond) || coin_of(&e, &bond) != asset {
+            panic_with_error!(&e, Error::BadBond);
         }
-        if until <= now(&e) {
-            panic_with_error!(&e, Error::BadTerm);
+        if shares <= 0 || value(shares, steady(&e, &bond).price) < SMALLEST {
+            panic_with_error!(&e, Error::BadAmount);
         }
-        // A vault that can't name its price can't be covered.
-        observe(&e, &vault).unwrap_or_else(|| panic_with_error!(&e, Error::NoAnswer));
-        let asset: Address = e.invoke_contract(&vault, &Symbol::new(&e, "query_asset"), vec![&e]);
-        TokenClient::new(&e, &asset).transfer(&backer, e.current_contract_address(), &amount);
-        let id = next(&e, Key::Offers);
-        put(
-            &e,
-            &Key::Offer(id),
-            &Offer { backer: backer.clone(), vault: vault.clone(), asset, fee_bps, free: amount, locked: 0, until },
-        );
-        Offered { vault, backer, offer: id, amount, fee_bps }.publish(&e);
-        id
+        stand_behind(&e, backer, vault, asset, bond, shares, fee_bps, until)
     }
 
     /// Returns money that no cover stands on.
@@ -240,7 +262,7 @@ impl Ratchet {
         }
         o.free -= amount;
         put(&e, &Key::Offer(offer), &o);
-        TokenClient::new(&e, &o.asset).transfer(&e.current_contract_address(), &o.backer, &amount);
+        TokenClient::new(&e, &o.bond).transfer(&e.current_contract_address(), &o.backer, &amount);
     }
 
     // ───────────── the saver ─────────────
@@ -259,11 +281,17 @@ impl Ratchet {
         if shares <= 0 || value(shares, w.price) < SMALLEST {
             panic_with_error!(&e, Error::BadAmount);
         }
-        if limit > o.free {
+        let (bond, rate) = if o.bond == o.asset {
+            (limit, UNIT)
+        } else {
+            let rate = steady(&e, &o.bond).price;
+            (units(limit * SPARE_BPS / BPS, rate), rate)
+        };
+        if bond > o.free {
             panic_with_error!(&e, Error::NotEnough);
         }
-        o.free -= limit;
-        o.locked += limit;
+        o.free -= bond;
+        o.locked += bond;
         put(&e, &Key::Offer(offer), &o);
         TokenClient::new(&e, &o.vault).transfer(&owner, e.current_contract_address(), &shares);
         let id = next(&e, Key::Covers);
@@ -279,6 +307,8 @@ impl Ratchet {
             entry: 0,
             floor: 0,
             limit,
+            bond,
+            rate,
             paid: 0,
             fee_from: now(&e),
         };
@@ -306,8 +336,16 @@ impl Ratchet {
             panic_with_error!(&e, Error::TooEarly);
         }
         let w = steady(&e, &c.vault);
+        let o = get_offer(&e, c.offer);
+        if o.bond != o.asset {
+            c.rate = c.rate.min(steady(&e, &o.bond).price);
+            // It may have slipped and settled lower while the cover waited. Then it is not enough any more.
+            if value(c.bond, c.rate) < c.limit {
+                panic_with_error!(&e, Error::Slipped);
+            }
+        }
         c.start = now(&e);
-        c.end = (c.start + c.term).min(get_offer(&e, c.offer).until);
+        c.end = (c.start + c.term).min(o.until);
         if c.end <= c.start {
             panic_with_error!(&e, Error::BadTerm);
         }
@@ -343,14 +381,16 @@ impl Ratchet {
         due
     }
 
-    /// Returns the shares of a cover that has run out, or that can't start because the number slipped
-    /// while it waited.
+    /// Returns the shares of a cover that has run out, or that can't start because the number, or the
+    /// bond's, slipped while it waited.
     pub fn release(e: Env, cover: u64) {
         let c = get_cover(&e, cover);
         let answers = observe(&e, &c.vault).is_some();
         let w = watch(&e, &c.vault).unwrap_or_else(|| panic_with_error!(&e, Error::NoAnswer));
         let done = if c.start == 0 {
-            w.slipping || now(&e) >= get_offer(&e, c.offer).until
+            let o = get_offer(&e, c.offer);
+            let bond_failed = o.bond != o.asset && observe(&e, &o.bond).is_none_or(|b| b.slipping || value(c.bond, b.price) < c.limit);
+            w.slipping || bond_failed || now(&e) >= o.until
         } else {
             // A vault that went silent during a slip can't end it. Its time runs out all the same.
             let silent = !answers && now(&e) > w.moved.max(w.trying_since) + rules(&e).tail;
@@ -383,7 +423,7 @@ impl Ratchet {
     pub fn watching(e: Env, vault: Address) -> Option<Watch> {
         watch(&e, &vault)
     }
-    /// Coins waiting for `collect`.
+    /// Coins, or shares of a bond, waiting for `collect`.
     pub fn due(e: Env, owner: Address, asset: Address) -> i128 {
         e.storage().persistent().get(&Key::Due(owner, asset)).unwrap_or(0)
     }
@@ -469,8 +509,35 @@ fn steady(e: &Env, vault: &Address) -> Watch {
 
 // ───────────── money ─────────────
 
+fn coin_of(e: &Env, vault: &Address) -> Address {
+    e.invoke_contract(vault, &Symbol::new(e, "query_asset"), vec![e])
+}
+#[allow(clippy::too_many_arguments)]
+fn stand_behind(
+    e: &Env, backer: Address, vault: Address, asset: Address, bond: Address, amount: i128, fee_bps: u32, until: u64,
+) -> u64 {
+    if fee_bps == 0 || fee_bps as i128 > BPS {
+        panic_with_error!(e, Error::BadPrice);
+    }
+    if until <= now(e) {
+        panic_with_error!(e, Error::BadTerm);
+    }
+    // A vault that can't name its price can't be covered.
+    observe(e, &vault).unwrap_or_else(|| panic_with_error!(e, Error::NoAnswer));
+    TokenClient::new(e, &bond).transfer(&backer, e.current_contract_address(), &amount);
+    let id = next(e, Key::Offers);
+    let o = Offer { backer, vault, asset, bond, fee_bps, free: amount, locked: 0, until };
+    put(e, &Key::Offer(id), &o);
+    Offered { vault: o.vault, backer: o.backer, offer: id, bond: o.bond, amount, fee_bps }.publish(e);
+    id
+}
+
 fn value(shares: i128, price: i128) -> i128 {
     shares * price / UNIT
+}
+/// How many units at this price are worth so many coins, rounded up.
+fn units(coins: i128, price: i128) -> i128 {
+    (coins * UNIT + price - 1) / price
 }
 fn limit_for(shares: i128, price: i128) -> i128 {
     value(shares, price) * LIMIT_BPS / BPS
@@ -510,22 +577,43 @@ fn pay(e: &Env, id: u64, c: &mut Cover) -> i128 {
     let mut o = get_offer(e, c.offer);
     charge(e, c, &o);
     let lost = c.shares * (c.floor - price) / UNIT;
-    let owed = lost.min(c.limit);
-    if owed == 0 {
+    let mut owed = lost.min(c.limit);
+    // A bond that has fallen since counts for less. When all of it is not enough, all of it goes.
+    let counts = if o.bond == o.asset {
+        UNIT
+    } else {
+        observe(e, &o.bond);
+        watch(e, &o.bond).map_or(c.rate, |b| b.price.min(c.rate))
+    };
+    let mut handed = c.bond;
+    if value(c.bond, counts) >= owed {
+        handed = units(owed, counts).min(c.bond);
+    } else {
+        owed = value(c.bond, counts);
+    }
+    if lost == 0 || handed == 0 {
         return 0;
     }
     // Where the limit runs out, the floor stops too: what the price regains below it is the saver's.
     c.floor = if owed == lost { price } else { c.floor - owed * UNIT / c.shares };
     c.limit -= owed;
+    c.bond -= handed;
     c.paid += owed;
-    o.locked -= owed;
-    put(e, &Key::Offer(c.offer), &o);
-    if !give(e, &o.asset, &c.owner, owed) {
-        let key = Key::Due(c.owner.clone(), o.asset.clone());
-        let due: i128 = e.storage().persistent().get(&key).unwrap_or(0);
-        put(e, &key, &(due + owed));
+    o.locked -= handed;
+    if c.limit == 0 || c.bond == 0 {
+        // Nothing more can be paid, so what was there to spare is free again.
+        o.locked -= c.bond;
+        o.free += c.bond;
+        (c.limit, c.bond) = (0, 0);
     }
-    Paid { vault: c.vault.clone(), owner: c.owner.clone(), cover: id, amount: owed, price }.publish(e);
+    put(e, &Key::Offer(c.offer), &o);
+    if !give(e, &o.bond, &c.owner, handed) {
+        let key = Key::Due(c.owner.clone(), o.bond.clone());
+        let due: i128 = e.storage().persistent().get(&key).unwrap_or(0);
+        put(e, &key, &(due + handed));
+    }
+    let (vault, owner) = (c.vault.clone(), c.owner.clone());
+    Paid { vault, owner, cover: id, amount: owed, price, bond: o.bond, handed }.publish(e);
     owed
 }
 
@@ -550,8 +638,8 @@ fn finish(e: &Env, id: u64, mut c: Cover, with_fee: bool) {
     if left > 0 {
         TokenClient::new(e, &c.vault).transfer(&e.current_contract_address(), &c.owner, &left);
     }
-    o.locked -= c.limit;
-    o.free += c.limit;
+    o.locked -= c.bond;
+    o.free += c.bond;
     put(e, &Key::Offer(c.offer), &o);
     e.storage().persistent().remove(&Key::Cover(id));
     Closed { vault: c.vault, owner: c.owner, cover: id, shares: left, recovered }.publish(e);

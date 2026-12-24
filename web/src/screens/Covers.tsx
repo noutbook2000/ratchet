@@ -2,9 +2,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Connect, Connected, useWallet } from '../components/Connect';
 import { Blank } from '../components/Blank';
+import { Reserve } from '../components/Reserve';
 import { Shaft } from '../components/Shaft';
 import { coinsOf, isLive, TESTNET, units } from '../lib/config';
-import { coins, day, span } from '../lib/format';
+import { coins, day, span, whole } from '../lib/format';
 import {
   balance,
   buyCover,
@@ -13,12 +14,16 @@ import {
   due,
   collect,
   everything,
+  inShares,
   perYear,
+  priceOf,
   redeem,
   release,
   report,
   rob,
   settle,
+  SPARE,
+  standing,
   startCover,
   watching,
   worth,
@@ -26,7 +31,7 @@ import {
   type Offer,
   type Watch,
 } from '../lib/ratchet';
-import { stateOf, type CoverState } from '../lib/state';
+import { stateOf, type Bond, type CoverState } from '../lib/state';
 import { useWork, type Work } from '../lib/work';
 import type { Wallet } from '../lib/wallet';
 import { heightOf } from '../scene/size';
@@ -42,24 +47,42 @@ type Book = {
   offers: ({ id: bigint } & Offer)[];
   covers: Mine[];
   watches: Map<string, Watch>;
-  due: number;
+  /** What those vaults say at this moment. */
+  says: Map<string, bigint | null>;
+  /** Shares of the reserve in the visitor's wallet, and what one is worth. */
+  reserve: bigint;
+  reservePrice: number;
+  bonds: Map<string, Bond | null>;
+  /** What could not be delivered: in coins, and in shares of the reserve. */
+  due: { asset: string; amount: number; of: string }[];
   /** The ledger's clock is not the visitor's, so the page counts from when it asked. */
   at: number;
 };
 const practice = TESTNET.practice!;
+const reserve = TESTNET.reserve!;
 
 async function open(owner: string): Promise<Book> {
-  const [{ offers, covers }, has, shares, one, waits] = await Promise.all([
+  const [{ offers, covers }, has, shares, one, waits, bond, bondOne, bondWaits] = await Promise.all([
     everything(),
     balance(TESTNET.coin, owner),
     balance(practice, owner),
     worth(practice, units(1)),
     due(owner, TESTNET.coin),
+    balance(reserve, owner),
+    worth(reserve, units(1)),
+    due(owner, reserve),
   ]);
   const mine = covers.filter((c) => c.owner === owner);
   const vaults = [...new Set([practice, ...mine.map((c) => c.vault)])];
   const watches = new Map<string, Watch>();
-  await Promise.all(vaults.map(async (v) => watching(v).then((w) => w && watches.set(v, w))));
+  const says = new Map<string, bigint | null>();
+  const bonds = new Map<string, Bond | null>();
+  const behind = new Set(offers.filter(inShares).map((o) => o.bond));
+  await Promise.all([
+    ...vaults.map(async (v) => watching(v).then((w) => w && watches.set(v, w))),
+    ...vaults.map(async (v) => says.set(v, await priceOf(v))),
+    ...[...behind].map(async (v) => bonds.set(v, await standing(v))),
+  ]);
   return {
     coins: coinsOf(has),
     shares: coinsOf(shares),
@@ -67,27 +90,36 @@ async function open(owner: string): Promise<Book> {
     offers,
     covers: mine,
     watches,
-    due: coinsOf(waits),
+    says,
+    reserve: bond,
+    reservePrice: coinsOf(bondOne),
+    bonds,
+    due: [
+      { asset: TESTNET.coin, amount: coinsOf(waits), of: 'XLM' },
+      { asset: reserve, amount: coinsOf(bondWaits), of: 'shares of the reserve' },
+    ].filter((d) => d.amount > 0),
     at: Date.now() / 1000,
   };
 }
 
-function says(s: CoverState): string {
+function says(s: CoverState, shares: boolean): string {
   switch (s.is) {
     case 'waiting':
       return `Starts in ${span(s.left)}.`;
     case 'ready':
       return 'The wait is over. Start it, or anyone else can.';
     case 'void':
-      return 'The vault slipped before this cover began, so it never will. It cost nothing.';
+      return `The vault${shares ? ', or the reserve behind this cover,' : ''} slipped before this cover began, so it never will. It cost nothing.`;
     case 'running':
       return `Holding until ${day(s.until * 1000)}.`;
+    case 'unseen':
+      return 'The vault is down, and nobody has shown Ratchet yet. Anyone can.';
     case 'confirming':
       return s.left
         ? `The vault is down. If it stays down for another ${span(s.left)}, you are paid.`
         : 'The vault is down. Show the contract its number once more.';
     case 'owed':
-      return `${coins(s.amount)} XLM is yours. Anyone can send it on its way.`;
+      return `${coins(s.amount)} XLM${shares ? ' in shares of the reserve' : ''} is yours. Anyone can send it on its way.`;
     case 'over':
       return 'This cover has ended.';
   }
@@ -96,11 +128,14 @@ function says(s: CoverState): string {
 function Row({ c, book, wallet, work, now }: { c: Mine; book: Book; wallet: Wallet; work: Work; now: number }) {
   const watch = book.watches.get(c.vault);
   if (!watch) return null;
-  const s = stateOf(c, watch, now, TESTNET.rules, book.offers.find((o) => o.id === c.offer)?.fee_bps);
+  const offer = book.offers.find((o) => o.id === c.offer);
+  const shares = !!offer && inShares(offer);
+  const s = stateOf(c, watch, now, TESTNET.rules, offer?.fee_bps, shares ? book.bonds.get(offer.bond) : null, book.says.get(c.vault));
   const next: Partial<Record<CoverState['is'], [string, string, () => Promise<unknown>]>> = {
     ready: ['Start it', 'Starting', () => startCover(wallet, c.id)],
     owed: ['Pay me', 'Paying', () => settle(wallet, c.id)],
     confirming: ['Show the number again', 'Showing', () => report(wallet, c.vault)],
+    unseen: ['Show Ratchet the number', 'Showing', () => report(wallet, c.vault)],
     void: ['Get the shares back', 'Returning', () => release(wallet, c.id)],
   };
   const step = next[s.is];
@@ -114,7 +149,8 @@ function Row({ c, book, wallet, work, now }: { c: Mine; book: Book; wallet: Wall
     <li className="row">
       <b className="figure">{coins(coinsOf(c.shares))}</b>
       <p className="lead">
-        shares covered{c.start ? '' : ', not yet started'}. {says(s)} {c.paid > 0n && `Paid so far: ${coins(coinsOf(c.paid))} XLM.`}
+        shares covered{c.start ? '' : ', not yet started'}. {says(s, shares)}{' '}
+        {c.paid > 0n && `Paid so far: ${coins(coinsOf(c.paid))} XLM${shares ? ', in shares of the reserve' : ''}.`}
       </p>
       <p className="act">
         {step && (
@@ -173,12 +209,15 @@ function Put({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work })
 function Buy({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work }) {
   const good = book.offers
     .filter((o) => o.vault === practice && o.free >= units(1) && Number(o.until) > book.at + DAY)
-    .sort((a, b) => a.fee_bps - b.fee_bps);
+    .filter((o) => !inShares(o) || book.bonds.get(o.bond)?.slipping === false)
+    .sort((a, b) => a.fee_bps - b.fee_bps || Number(inShares(a)) - Number(inShares(b)));
+  /** The most this offer can still pay, in coins. */
+  const pays = (o: Offer) => (inShares(o) ? (coinsOf(o.free) * (Number(book.bonds.get(o.bond)?.price ?? 0n) / 1e12)) / SPARE : coinsOf(o.free));
   const [pick, setPick] = useState('');
   const [amount, setAmount] = useState('');
   const [days, setDays] = useState('30');
   const offer = good.find((o) => String(o.id) === pick) ?? good[0];
-  const most = offer ? Math.min(book.shares, (coinsOf(offer.free) / book.price) * 2) : 0;
+  const most = offer ? Math.min(book.shares, (pays(offer) / book.price) * 2) : 0;
   const shares = amount || String(Math.floor(most * 100) / 100);
   if (!offer) return <p className="lead">Nobody backs the practice vault right now. You can do it yourself: open “Back a vault”.</p>;
   return (
@@ -195,7 +234,7 @@ function Buy({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work })
         <select aria-label="Backer" value={String(offer.id)} onChange={(e) => setPick(e.target.value)}>
           {good.map((o) => (
             <option key={String(o.id)} value={String(o.id)}>
-              {perYear(o.fee_bps)}% a year, {coins(coinsOf(o.free))} XLM free
+              {perYear(o.fee_bps)}% a year, {whole(pays(o))} in {inShares(o) ? 'shares' : 'coins'}
             </option>
           ))}
         </select>
@@ -203,6 +242,11 @@ function Buy({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work })
       <p className="lead">
         The shares move into Ratchet and keep earning. You can take them back at any time. The cover starts {span(TESTNET.rules.wait)} after you buy
         it, and a fall counts once it has lasted {span(TESTNET.rules.confirm)}. For real money those would be 7 days and one day.
+      </p>
+      <p className="lead">
+        {inShares(offer)
+          ? `This backer can pay up to ${whole(pays(offer))} XLM, in shares of another vault, the reserve. You can turn them into XLM. Should the reserve fall by more than a fifth as well, you get less.`
+          : `This backer can pay up to ${whole(pays(offer))} XLM, in coins.`}
       </p>
       <button className="btn" disabled={!!work.busy}>
         {work.busy === 'Covering' ? work.busy : 'Cover them'}
@@ -283,20 +327,18 @@ export function Covers() {
         {wallet && !book && <p className="lead">{lost ? 'The network did not answer. Trying again.' : 'Reading your covers.'}</p>}
         {wallet && book && (
           <>
-            {book.due > 0 && (
-              <div className="task">
-                <p className="lead">{coins(book.due)} XLM could not be delivered to you before. It is waiting.</p>
+            {book.due.map((d) => (
+              <div className="task" key={d.asset}>
+                <p className="lead">
+                  {coins(d.amount)} {d.of} could not be delivered to you before. Get them here.
+                </p>
                 <p className="act">
-                  <button
-                    className="btn"
-                    disabled={!!work.busy}
-                    onClick={() => work.run('Sending', () => collect(wallet, wallet.address, TESTNET.coin))}
-                  >
+                  <button className="btn" disabled={!!work.busy} onClick={() => work.run('Sending', () => collect(wallet, wallet.address, d.asset))}>
                     Get it
                   </button>
                 </p>
               </div>
-            )}
+            ))}
             {book.covers.length > 0 && (
               <ul>
                 {book.covers.map((c) => (
@@ -304,6 +346,7 @@ export function Covers() {
                 ))}
               </ul>
             )}
+            <Reserve shares={book.reserve} price={book.reservePrice} wallet={wallet} work={work} />
             {book.shares >= 1 && <Buy book={book} wallet={wallet} work={work} />}
             <Rob book={book} wallet={wallet} work={work} />
             <Put book={book} wallet={wallet} work={work} />

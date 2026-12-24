@@ -566,6 +566,7 @@ input[type='range']::-moz-range-thumb {
 .task,
 .row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   justify-items: start;
 }
@@ -575,6 +576,24 @@ input[type='range']::-moz-range-thumb {
 .row .figure {
   font-size: clamp(2.6rem, 6vw, 6.4rem);
   line-height: 0.9;
+}
+/* A number and its unit stay on one line. */
+.whole {
+  white-space: nowrap;
+}
+/* Two words to choose from: the one that counts is filled like the blanks, the other waits on paper. */
+.sentence button {
+  padding: 0 0.22em;
+  font: inherit;
+  line-height: 1.25;
+  letter-spacing: inherit;
+  color: inherit;
+  background: #fff;
+  border: 0;
+  cursor: pointer;
+}
+.sentence button[aria-pressed='true'] {
+  background: var(--green);
 }
 /* The blanks are as wide as what is in them. */
 .sentence input,
@@ -595,6 +614,7 @@ input[type='range']::-moz-range-thumb {
   appearance: none;
   cursor: pointer;
   max-width: 100%;
+  field-sizing: content;
 }
 .room-white .sentence input,
 .room-white .sentence select,

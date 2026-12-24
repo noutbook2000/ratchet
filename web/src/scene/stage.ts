@@ -224,11 +224,11 @@ export class Stage {
     if (!this.floor) {
       this.floor = new THREE.Group();
       const slab = new THREE.Mesh(new THREE.BoxGeometry(160, 40, 24), new THREE.MeshBasicMaterial({ color: this.palette.paint, toneMapped: false }));
-      slab.position.set(80 + from, -20, 6);
+      slab.position.set(80, -20, 6);
       this.floor.add(slab);
       this.scene.add(this.floor);
     }
-    this.floor.position.y = y - (CAR.h / 2 + 0.26) * scale;
+    this.floor.position.set(from, y - (CAR.h / 2 + 0.26) * scale, 0);
   }
   /** The winch that the rope of a lift comes from, on the wall at this place. */
   addWinch(l: Lift, x: number, y: number) {

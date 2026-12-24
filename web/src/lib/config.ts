@@ -7,6 +7,8 @@ type Deployment = {
   ratchet: string | null;
   /** A demo vault everyone shares, for trying the site with a wallet. */
   practice: string | null;
+  /** A second demo vault on the same coin. Its shares may stand behind covers, and go on earning there. */
+  reserve: string | null;
   /** The demo vault's code on the ledger: the demo puts up a new vault for every visitor. */
   vaultCode: string | null;
   /** Testnet XLM, as a token. */
@@ -32,7 +34,7 @@ export const MAINNET = {
 export const testnet = new Chain([TESTNET.rpc], TESTNET.passphrase);
 export const mainnet = new Chain(MAINNET.rpcs, MAINNET.passphrase, 8);
 
-export const isLive = Boolean(TESTNET.ratchet && TESTNET.practice && TESTNET.vaultCode);
+export const isLive = Boolean(TESTNET.ratchet && TESTNET.practice && TESTNET.reserve && TESTNET.vaultCode);
 
 const REPO = 'https://github.com/noutbook2000/ratchet';
 export const INSIDE = {

@@ -1,7 +1,24 @@
-import { coinsOf, TESTNET, testnet, units } from '../src/lib/config';
-import { everything, explain, makeOffer, PRICE_UNIT, release, report, settle, startCover, watching, type Watch } from '../src/lib/ratchet';
-import { sv, type Signer } from '../src/lib/soroban';
-import { stateOf, type Rules } from '../src/lib/state';
+import { coinsOf, TESTNET, units } from '../src/lib/config';
+import {
+  balance,
+  deposit,
+  everything,
+  explain,
+  gift,
+  inShares,
+  makeOffer,
+  pledge,
+  priceOf,
+  release,
+  report,
+  settle,
+  startCover,
+  watching,
+  type Cover,
+  type Watch,
+} from '../src/lib/ratchet';
+import type { Signer } from '../src/lib/soroban';
+import { shareNow, stateOf, type Bond, type Rules } from '../src/lib/state';
 
 /** Whether the contract would learn anything from looking at this vault now. */
 export function stale(w: Watch, price: bigint, now: number, { confirm, tail }: Rules) {
@@ -21,18 +38,28 @@ export async function round(me: Signer, say: (line: string) => void = console.lo
     }
   };
   const { offers, covers } = await everything(Infinity);
+  const offerOf = new Map(offers.map((o) => [o.id, o]));
+  /** The vault whose shares stand behind a cover, if it isn't coins. */
+  const behind = (c: Cover) => {
+    const o = offerOf.get(c.offer);
+    return o && inShares(o) ? o.bond : null;
+  };
   const watches = new Map<string, Watch>();
-  for (const vault of new Set(covers.map((c) => c.vault))) {
+  const bonds = new Map<string, Bond>();
+  for (const vault of new Set(covers.flatMap((c) => [c.vault, behind(c) ?? c.vault]))) {
     const known = await watching(vault);
     if (!known) continue;
-    const price = await testnet.read<bigint>(vault, 'convert_to_assets', [sv.i128(PRICE_UNIT)]).catch(() => known.price);
-    if (stale(known, price, now, TESTNET.rules)) await did(`report ${vault.slice(0, 6)}`, report(me, vault));
-    watches.set(vault, (await watching(vault)) ?? known);
+    const price = await priceOf(vault);
+    if (price !== null && stale(known, price, now, TESTNET.rules)) await did(`report ${vault.slice(0, 6)}`, report(me, vault));
+    const w = (await watching(vault)) ?? known;
+    watches.set(vault, w);
+    bonds.set(vault, shareNow(w, price));
   }
   for (const c of covers) {
     const w = watches.get(c.vault);
-    if (!w) continue;
-    const s = stateOf(c, w, now, TESTNET.rules, offers.find((o) => o.id === c.offer)?.fee_bps);
+    const bond = behind(c);
+    if (!w || (bond && !bonds.has(bond))) continue;
+    const s = stateOf(c, w, now, TESTNET.rules, offerOf.get(c.offer)?.fee_bps, bond ? bonds.get(bond) : null);
     if (s.is === 'ready') await did(`start ${c.id}`, startCover(me, c.id));
     if (s.is === 'owed') await did(`settle ${c.id}`, settle(me, c.id));
     if (s.is === 'over' || s.is === 'void') await did(`release ${c.id}`, release(me, c.id));
@@ -44,12 +71,23 @@ const DAY = 86_400;
  * Everybody who tries the practice vault takes a little of the money behind it. When little is left, this
  * wallet puts in some of its own, from the testnet faucet. With real money nobody would do that for free.
  */
-export async function restock(me: Signer, say: (line: string) => void = console.log, least = 2_500) {
+export async function restock(me: Signer, say: (line: string) => void = console.log, least = { coins: 2_500, shares: 1_200 }) {
   const soon = Math.floor(Date.now() / 1000);
   const { offers } = await everything(Infinity);
   const open = offers.filter((o) => o.vault === TESTNET.practice && Number(o.until) > soon + 60 * DAY);
-  const left = coinsOf(open.reduce((sum, o) => sum + o.free, 0n));
-  if (left >= least) return;
-  const { hash } = await makeOffer(me, TESTNET.practice!, units(5_000), 200, soon + 300 * DAY);
-  say(`backed the practice vault, ${Math.round(left)} was left ${hash}`);
+  const left = (shares: boolean) => coinsOf(open.filter((o) => inShares(o) === shares).reduce((sum, o) => sum + o.free, 0n));
+  if (left(false) < least.coins) {
+    const { hash } = await makeOffer(me, TESTNET.practice!, units(5_000), 200, soon + 300 * DAY);
+    say(`backed the practice vault with coins, ${Math.round(left(false))} was left ${hash}`);
+  }
+  if (left(true) < least.shares) {
+    await deposit(me, TESTNET.reserve!, units(2_500));
+    const { hash } = await pledge(me, TESTNET.practice!, TESTNET.reserve!, await balance(TESTNET.reserve!, me.address), 200, soon + 300 * DAY);
+    say(`backed the practice vault with shares, ${Math.round(left(true))} was left ${hash}`);
+  }
+}
+
+/** Real vaults earn. The reserve would not, so the bot leaves it a coin of play money on every run. */
+export async function earn(me: Signer, say: (line: string) => void = console.log) {
+  say(`the reserve earns 1 XLM ${(await gift(me, TESTNET.reserve!, units(1))).hash}`);
 }

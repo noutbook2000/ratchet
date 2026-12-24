@@ -1,11 +1,30 @@
 // npm run test:demo. Goes through the demo on testnet as a visitor would, then hands a second vault to
-// the bot. New throwaway wallets, play money, about a minute and a half.
+// the bot, and backs a third with shares of the reserve. New throwaway wallets, play money, about a minute and a half.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { round } from '../keeper/round';
 import { coinsOf, isLive, TESTNET, testnet, units } from '../src/lib/config';
 import { DEPOSIT, DemoRun } from '../src/lib/demo';
-import { balance, buyCover, closeCover, everything, getCover, getOffer, makeOffer, rob, takeBack } from '../src/lib/ratchet';
+import {
+  balance,
+  buyCover,
+  closeCover,
+  deposit,
+  everything,
+  getCover,
+  getOffer,
+  gift,
+  makeOffer,
+  pledge,
+  redeem,
+  report,
+  rob,
+  settle,
+  startCover,
+  takeBack,
+  worth,
+} from '../src/lib/ratchet';
+import { ContractError } from '../src/lib/soroban';
 import deployment from '../../deployments/testnet.json';
 
 assert.ok(isLive, 'Ratchet is not on testnet yet: run scripts/deploy-testnet.sh first.');
@@ -58,6 +77,40 @@ async function alone() {
   near(coinsOf((await getCover(bought.id))!.paid), 290, 0.1);
 }
 
-// Both at once, as on a busy day: the bot looks after the visitor's cover too and may be first with every step.
-await Promise.all([visitor(), alone()]);
+/** Shares of the reserve stand behind the vault. They earn meanwhile, and the saver is paid in them. */
+async function byShares() {
+  const run = await DemoRun.start();
+  await run.fill(told);
+  const [reserve, day] = [TESTNET.reserve!, 86_400];
+  told('Into the reserve', (await deposit(run.backer, reserve, units(1_000))).hash);
+  const had = await balance(reserve, run.backer.address);
+  const made = await pledge(run.backer, run.vault, reserve, had, 200, Math.floor(Date.now() / 1000) + 90 * day);
+  told('Backer locks shares', made.hash);
+  const { id } = await buyCover(run.covered, made.id, run.vault, units(DEPOSIT), 30 * day);
+  // A quarter more than the 500 they have to cover.
+  near(coinsOf(await worth(reserve, (await getCover(id))!.bond)), 625, 1);
+  const before = await worth(reserve, had);
+  told('The reserve earns', (await gift(run.thief, reserve, units(5))).hash);
+  assert.ok((await worth(reserve, had)) > before, 'locked shares have not earned anything');
+  await pause(TESTNET.rules.wait + 6);
+  await startCover(run.backer, id).catch((e) => {
+    if (!(e instanceof ContractError && e.code === 9)) throw e; // the bot was first
+  });
+  await rob(run.thief, run.vault, 5_244);
+  await report(run.thief, run.vault);
+  await pause(TESTNET.rules.confirm + 6);
+  told('Payment in shares', (await settle(run.backer, id)).hash);
+  near(coinsOf((await getCover(id))!.paid), DEPOSIT / 2);
+  const got = await balance(reserve, run.covered.address);
+  const purse = await balance(TESTNET.coin, run.covered.address);
+  told('Shares into coins', (await redeem(run.covered, reserve, got)).hash);
+  near(coinsOf((await balance(TESTNET.coin, run.covered.address)) - purse), DEPOSIT / 2, 2);
+  await closeCover(run.covered, id);
+  const offer = await getOffer(made.id);
+  assert.deepEqual([offer.locked, offer.free], [0n, had - got]);
+  told('Backer takes the rest', (await takeBack(run.backer, made.id, offer.free)).hash);
+}
+
+// All at once, as on a busy day: the bot looks after the others' covers too and may be first with every step.
+await Promise.all([visitor(), alone(), byShares()]);
 console.log('all as expected');

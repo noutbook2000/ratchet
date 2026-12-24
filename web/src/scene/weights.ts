@@ -16,7 +16,8 @@ const SIZES = [
 const RODS = 1.05;
 const DEEP = 2.2;
 const GAP = 0.035;
-type Plate = { group: THREE.Group; sign: Sign; of: number; h: number; y: number; goal: number; speed: number; still: boolean };
+type Paint = (typeof SIZES)[number]['paint'] | 'car' | 'rope';
+type Plate = { group: THREE.Group; sign: Sign; of: number; paint: Paint; h: number; y: number; goal: number; speed: number; still: boolean };
 /** Where plates that were taken off are out of sight. */
 const AWAY = 18;
 
@@ -62,7 +63,7 @@ export class Weights {
       0.09,
     );
   }
-  private paint(name: (typeof SIZES)[number]['paint']) {
+  private paint(name: Paint) {
     let m = this.paints.get(name);
     if (!m)
       this.paints.set(
@@ -73,20 +74,23 @@ export class Weights {
       );
     return m;
   }
-  /** Puts plates on or takes them off until the pile is worth this much. */
-  pile(amount: number) {
-    let rest = Math.max(0, Math.min(999_999, Math.floor(amount || 0)));
-    const want = SIZES.flatMap((s) => {
-      const n = Math.floor(rest / s.of);
-      rest -= n * s.of;
-      return Array.from({ length: n }, () => s);
-    });
+  /** Puts plates on or takes them off until the pile is worth this much. `top` lies above it, each part in one paint. */
+  pile(amount: number, top: [amount: number, paint: Paint][] = []) {
+    const plates = (worth: number, paint?: Paint) => {
+      let rest = Math.max(0, Math.min(999_999, Math.floor(worth || 0)));
+      return SIZES.flatMap((s) => {
+        const n = Math.floor(rest / s.of);
+        rest -= n * s.of;
+        return Array.from({ length: n }, () => ({ ...s, paint: paint ?? s.paint }));
+      });
+    };
+    const want = [...plates(amount), ...top.flatMap(([worth, paint]) => plates(worth, paint))];
     const kept: Plate[] = [];
     let y = this.foot;
     let wait = 0;
     const old = [...this.plates];
     for (const s of want) {
-      const i = old.findIndex((p) => p.of === s.of);
+      const i = old.findIndex((p) => p.of === s.of && p.paint === s.paint);
       const p = i >= 0 ? old.splice(i, 1)[0] : this.make(s, Math.max(y, this.high) + 6 + wait++ * 1.6);
       p.goal = y + s.h / 2;
       p.still = false;
@@ -107,7 +111,7 @@ export class Weights {
     this.group.remove(p.group);
     p.sign.dispose();
   }
-  private make(s: (typeof SIZES)[number], y: number): Plate {
+  private make(s: { of: number; w: number; h: number; paint: Paint }, y: number): Plate {
     const group = new THREE.Group();
     let shape = this.shapes.get(s.of);
     if (!shape) this.shapes.set(s.of, (shape = [slab(s.w, s.h), rim(s.w, s.h)]));
@@ -120,7 +124,7 @@ export class Weights {
     group.position.y = y;
     group.rotation.y = (Math.random() - 0.5) * 0.045;
     this.group.add(group);
-    return { group, sign, of: s.of, h: s.h, y, goal: y, speed: 0, still: false };
+    return { group, sign, of: s.of, paint: s.paint, h: s.h, y, goal: y, speed: 0, still: false };
   }
   step(dt: number) {
     let busy = this.leaving.length > 0;

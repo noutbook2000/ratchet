@@ -115,7 +115,8 @@ export function Who() {
             ) : (
               <p className="lead">
                 It keeps {whole(SHOP)} USDC in a vault, because it earns there. A cover costs about {whole(SHOP * YEARLY)} a year. That goes to a
-                backer who knows this vault well and has {whole(BEHIND)} locked behind the shop.
+                backer who knows this vault well and has {whole(BEHIND)} locked behind the shop. It can be shares of another vault, which go on
+                earning.
               </p>
             )}
             <button className={bad ? 'btn plain' : 'btn'} onClick={() => set(!bad)}>

@@ -7,15 +7,15 @@ README explains the product; this file says how the code fits together and how t
 
 | What | Where | Command |
 | --- | --- | --- |
-| contract tests (35) | repo root | `cargo test` |
+| contract tests (49) | repo root | `cargo test` |
 | the random run, longer | repo root | `RUNS=300 SEED=7 cargo test -p ratchet whatever` (under a minute) |
 | contract wasm | repo root | `stellar contract build` (Stellar CLI 30; plain `cargo build` for wasm is refused by soroban-sdk 30) |
-| a real vault, on a local copy | repo root | `node scripts/mainnet-copy.mjs "$PWD/web" <vault> <file>`, then the command at the top of `contracts/ratchet/tests/mainnet_copy.rs` |
+| real vaults, on a local copy | repo root | `node scripts/mainnet-copy.mjs "$PWD/web" <vault> <file>`, then the command at the top of `contracts/ratchet/tests/mainnet_copy.rs` |
 | site, dev | `web/` | `npm ci && npm run dev` (Node 22.12+) |
-| site tests (32) | `web/` | `npm test` (needs the wasm: `stellar contract build` first) |
+| site tests (38) | `web/` | `npm test` (needs the wasm: `stellar contract build` first) |
 | site, type check and build | `web/` | `npm run build` (`tsc -b && vite build`) |
 | real vaults, read-only | `web/` | `npm run test:mainnet` (add `-- --save` to refresh `src/data/last-seen.json`) |
-| the demo and the bot, live on testnet | `web/` | `npm run test:demo` (about a minute and a half) |
+| the demo, the bot and a payment in shares, live on testnet | `web/` | `npm run test:demo` (about a minute and a half) |
 | the bot | `web/` | `npm run keeper`, `-- --once` for one look, `-- --for 600` for ten minutes |
 | your own copy on testnet | repo root | `scripts/deploy-testnet.sh <stellar-cli identity>` |
 
@@ -29,7 +29,7 @@ secret.
 ```
 contracts/ratchet/src/lib.rs     the contract, in the order a reader needs it: backer, saver, anyone, the number, money
 contracts/ratchet/src/test.rs    its tests, with a vault that can fall, fall silent and freeze
-contracts/ratchet/tests/mainnet_copy.rs  a cover on a real vault's own code and data (skipped by default)
+contracts/ratchet/tests/mainnet_copy.rs  covers on real vaults' own code and data, one with shares of another behind it (skipped by default)
 contracts/demo-vault             a small share vault with a hole in it (`rob`), testnet only
 deployments/testnet.json         addresses, waits and wasm hashes; the site imports it. null means not deployed
 scripts/                         deploy-testnet.sh, mainnet-copy.mjs
@@ -57,6 +57,9 @@ docs/threat-model.md             threats, what stops each, what is left over
   written down for `collect`. When a cover ends, the one transfer that must work is the saver's own shares.
 - **`observe` is the only place that reads the vault's number.** It writes nothing when the vault doesn't answer.
 - **The fall that counts has to begin under the cover:** `start <= began < end`. `began` is the first `report` of it.
+- **What stands behind a cover is in units of the bond, a limit is in coins.** `Offer.free`, `Offer.locked` and `Cover.bond` count the
+  bond, `Cover.limit` and `Cover.paid` count coins. For coins the two are the same, so a mix-up only shows with shares.
+- **A bond counts at the lowest price of the purchase, the start and now** (`Cover.rate`). Never at a higher one.
 - **Money and rounding.** The fee is taken before the loss is computed, and everything rounds down for the saver's
   payment. `state.ts` does the same. When either changes, write the cases again and run both:
   `CASES=$PWD/web/test/cases.json RUNS=300 cargo test -p ratchet whatever`, then `npm test` in `web/`.

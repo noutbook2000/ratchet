@@ -14,12 +14,12 @@ type Props = {
   label: string;
   room?: 'green' | 'black' | 'white';
 };
-const PARTS = { car: '#1fc46b', paint: '#0b0f0c', cover: '#ffffff', rope: '#ffd23e', ropeDark: '#c98a00' };
+const PARTS = { car: '#1fc46b', paint: '#0b0f0c', dark: '#0b0f0c', cover: '#ece9e0', rope: '#ffd23e', ropeDark: '#b97c00' };
 /** The same parts in three rooms. */
 const ROOMS = {
-  green: { ...PARTS, wall: '#17a558', ink: '#0b0f0c' },
-  black: { ...PARTS, wall: '#0b0f0c', ink: '#39443c' },
-  white: { ...PARTS, wall: '#f3f4ee', ink: '#0b0f0c' },
+  green: { ...PARTS, wall: '#17a558', ink: '#161d18', metal: 0.5 },
+  black: { ...PARTS, wall: '#141a16', ink: '#828c86', metal: 0.88, dark: '#050706', studio: true },
+  white: { ...PARTS, wall: '#f3f4ee', ink: '#161d18', metal: 0.5 },
 };
 
 export function Shaft({ build, className = '', children, onSlash, onPull, label, room = 'green' }: Props) {

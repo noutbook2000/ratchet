@@ -1,43 +1,133 @@
 // A rope that hangs, and that can be cut anywhere. Points tied by lengths; no springs, so it never stretches.
+// It is drawn as three strands laid around each other. Where it was cut they come apart.
 import * as THREE from 'three';
 
 type P = { x: number; y: number; z: number; px: number; py: number; pz: number };
 const LINK = 0.34;
+const STRANDS = 3;
+const ROUND = 8;
+/** The length in which a strand goes around once, in thicknesses of the rope. */
+const PITCH = 3.4;
+const RINGS_PER_LINK = 6;
 
-function strands(color: string, dark: string) {
+/** Thin lines along a strand: the yarns it is made of. */
+function yarns(color: string, dark: string) {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
   g.fillStyle = color;
   g.fillRect(0, 0, 64, 64);
   g.strokeStyle = dark;
-  g.lineWidth = 9;
-  for (let i = -64; i <= 128; i += 32) {
+  for (let i = -64; i <= 64; i += 16) {
+    g.globalAlpha = 0.5;
+    g.lineWidth = 4;
     g.beginPath();
-    g.moveTo(i, 70);
-    g.lineTo(i + 64, -6);
+    g.moveTo(-4, i);
+    g.lineTo(68, i + 72);
     g.stroke();
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
   return t;
 }
 
-class Chain {
+/** Three strands around a line of points. Made once for a number of rings, then moved as often as needed. */
+export class Twine {
   readonly mesh: THREE.Mesh;
+  private position: THREE.BufferAttribute;
+  private normal: THREE.BufferAttribute;
+  constructor(
+    readonly rings: number,
+    private radius: number,
+    material: THREE.Material,
+  ) {
+    const g = new THREE.BufferGeometry();
+    const n = STRANDS * rings * (ROUND + 1);
+    this.position = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    this.normal = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    const color = new Float32Array(n * 3);
+    const uv = new Float32Array(n * 2);
+    const index: number[] = [];
+    for (let s = 0, v = 0; s < STRANDS; s++)
+      for (let i = 0; i < rings; i++)
+        for (let k = 0; k <= ROUND; k++, v++) {
+          // Light does not get in between the strands.
+          const deep = 0.3 + 0.7 * THREE.MathUtils.smoothstep(Math.cos((k / ROUND) * Math.PI * 2), -0.5, 0.75);
+          color.fill(deep, v * 3, v * 3 + 3);
+          uv[v * 2] = i / 7;
+          uv[v * 2 + 1] = k / ROUND;
+          if (i < rings - 1 && k < ROUND) index.push(v, v + 1, v + ROUND + 1, v + 1, v + ROUND + 2, v + ROUND + 1);
+        }
+    g.setAttribute('position', this.position);
+    g.setAttribute('normal', this.normal);
+    g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(index);
+    this.mesh = new THREE.Mesh(g, material);
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+  }
+  /** `at` writes the middle of ring `i`; `open` says how far apart the strands are there, 1 when laid tight. */
+  lay(at: (i: number, out: THREE.Vector3) => void, open: (i: number) => number = () => 1) {
+    const { rings, radius } = this;
+    const mid = Array.from({ length: rings }, (_, i) => {
+      const v = new THREE.Vector3();
+      at(i, v);
+      return v;
+    });
+    const p = this.position.array as Float32Array;
+    const q = this.normal.array as Float32Array;
+    const [t, n, b, d, e, last] = [0, 0, 0, 0, 0, 0].map(() => new THREE.Vector3());
+    let turn = 0;
+    for (let i = 0; i < rings; i++) {
+      t.copy(mid[Math.min(rings - 1, i + 1)])
+        .sub(mid[Math.max(0, i - 1)])
+        .normalize();
+      if (i === 0) n.set(1, 0, 0).addScaledVector(t, -t.x).normalize();
+      else {
+        turn += ((mid[i].distanceTo(last) / (radius * 2 * PITCH)) * Math.PI * 2) / open(i) ** 2;
+        n.addScaledVector(t, -n.dot(t)).normalize();
+      }
+      if (n.lengthSq() < 0.5) n.set(0, 0, 1);
+      last.copy(mid[i]);
+      b.crossVectors(t, n);
+      const wide = open(i);
+      const thick = radius * 0.53 * Math.min(1, 1.25 - 0.25 * wide);
+      for (let s = 0; s < STRANDS; s++) {
+        const a = turn + (s / STRANDS) * Math.PI * 2;
+        d.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a));
+        e.crossVectors(t, d);
+        const out = radius * 0.52 * wide;
+        for (let k = 0; k <= ROUND; k++) {
+          const r = (k / ROUND) * Math.PI * 2;
+          const [c, w] = [Math.cos(r), Math.sin(r)];
+          const o = (s * rings * (ROUND + 1) + i * (ROUND + 1) + k) * 3;
+          for (let x = 0; x < 3; x++) {
+            const way = d.getComponent(x) * c + e.getComponent(x) * w;
+            q[o + x] = way;
+            p[o + x] = mid[i].getComponent(x) + d.getComponent(x) * out + way * thick;
+          }
+        }
+      }
+    }
+    this.position.needsUpdate = this.normal.needsUpdate = true;
+  }
+}
+
+class Chain {
+  readonly twine: Twine;
   constructor(
     public points: P[],
     material: THREE.Material,
-    private radius: number,
+    radius: number,
   ) {
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
-    this.mesh.castShadow = true;
-    this.mesh.frustumCulled = false;
+    this.twine = new Twine((points.length - 1) * RINGS_PER_LINK + 1, radius, material);
     this.draw();
   }
-  /** `hold` says where the fixed end is: the first point follows it. */
-  step(dt: number, hold: THREE.Vector3, gravity: number) {
+  /** `hold` says where the fixed end is: the first point follows it, and the second one leaves it in the direction `out`. */
+  step(dt: number, hold: THREE.Vector3, gravity: number, out?: THREE.Vector3) {
     const drag = 0.992;
     for (const p of this.points) {
       const [vx, vy, vz] = [(p.x - p.px) * drag, (p.y - p.py) * drag, (p.z - p.pz) * drag];
@@ -49,12 +139,13 @@ class Chain {
     for (let pass = 0; pass < 14; pass++) {
       const first = this.points[0];
       [first.x, first.y, first.z] = [hold.x, hold.y, hold.z];
+      if (out) [this.points[1].x, this.points[1].y, this.points[1].z] = [hold.x + out.x * LINK, hold.y + out.y * LINK, hold.z + out.z * LINK];
       for (let i = 1; i < this.points.length; i++) {
         const [a, b] = [this.points[i - 1], this.points[i]];
         const [dx, dy, dz] = [b.x - a.x, b.y - a.y, b.z - a.z];
         const d = Math.hypot(dx, dy, dz) || 1e-6;
         const off = (d - LINK) / d;
-        const half = i === 1 ? 0 : 0.5;
+        const half = i === 1 || (out && i === 2) ? 0 : 0.5;
         a.x += dx * off * half;
         a.y += dy * off * half;
         a.z += dz * off * half;
@@ -64,67 +155,121 @@ class Chain {
       }
     }
   }
-  /** Nothing goes through the roof of the car. */
+  /** Nothing goes through the roof of the car. What lies on it does not slide far. */
   rest(floor: number, half: number) {
-    for (const p of this.points) if (Math.abs(p.x) < half && p.y < floor) p.y = floor;
+    for (const p of this.points)
+      if (Math.abs(p.x) < half && p.y < floor) {
+        p.y = floor;
+        p.px += (p.x - p.px) * 0.35;
+        p.pz += (p.z - p.pz) * 0.35;
+      }
   }
   draw() {
-    this.mesh.geometry.dispose();
-    const curve = new THREE.CatmullRomCurve3(this.points.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
-    const g = new THREE.TubeGeometry(curve, Math.max(4, this.points.length * 3), this.radius, 10, false);
-    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-    const long = this.points.length * LINK * 2.6;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * long, uv.getY(i) * 2);
-    this.mesh.geometry = g;
+    const { points } = this;
+    const last = points.length - 1;
+    const tip = this.twine.rings - 1;
+    this.twine.lay(
+      (i, out) => {
+        const at = i / RINGS_PER_LINK;
+        const j = Math.min(last - 1, Math.floor(at));
+        const u = at - j;
+        const [a, b, c, d] = [points[Math.max(0, j - 1)], points[j], points[j + 1], points[Math.min(last, j + 2)]];
+        const mix = (a: number, b: number, c: number, d: number) =>
+          0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u);
+        out.set(mix(a.x, b.x, c.x, d.x), mix(a.y, b.y, c.y, d.y), mix(a.z, b.z, c.z, d.z));
+      },
+      (i) => 1 + 1.7 * Math.max(0, 1 - (tip - i) / (RINGS_PER_LINK * 1.1)) ** 1.5,
+    );
   }
+}
+
+/** How far above the pin the straight rope begins: below that it is a loop. */
+export const LOOP = 0.66;
+/** The end of the rope: a loop around the pin with an iron eye in it, and a neck bound with twine. */
+function loopEnd(rope: THREE.Material, iron: THREE.Material, twine: THREE.Material, radius: number) {
+  const g = new THREE.Group();
+  const drop = (wide: number, low: number) =>
+    new THREE.CatmullRomCurve3(
+      [
+        [0.02, 0.46],
+        [wide * 0.62, 0.3],
+        [wide, 0.1],
+        [wide * 0.72, low * 0.72],
+        [0, low],
+        [-wide * 0.72, low * 0.72],
+        [-wide, 0.1],
+        [-wide * 0.62, 0.3],
+        [-0.02, 0.46],
+      ].map(([x, y]) => new THREE.Vector3(x, y, 0)),
+    );
+  const outer = drop(0.2, -0.13);
+  const t = new Twine(72, radius * 0.92, rope);
+  t.lay((i, out) => outer.getPointAt(i / 71, out));
+  const eye = new THREE.Mesh(new THREE.TubeGeometry(drop(0.115, -0.045), 48, 0.035, 8), iron);
+  const bound = new THREE.Mesh(
+    new THREE.LatheGeometry(
+      Array.from(
+        { length: 61 },
+        (_, i) => new THREE.Vector2(radius * (1.16 + 0.1 * Math.abs(Math.sin((i / 60) * Math.PI * 9))), 0.36 + (i / 60) * 0.34),
+      ),
+      20,
+    ),
+    twine,
+  );
+  for (const m of [t.mesh, eye, bound]) {
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+  }
+  return g;
 }
 
 export class Rope {
   readonly group = new THREE.Group();
+  /** The loop at the lower end. Whoever holds the rope says where it is. */
+  readonly end: THREE.Group;
   private material: THREE.MeshStandardMaterial;
+  private twine: THREE.MeshStandardMaterial;
   private upper: Chain | null = null;
   private lower: Chain | null = null;
-  private whole: THREE.Mesh | null = null;
-  private wholeKey = '';
+  private whole: Twine | null = null;
+  private long = 0;
   cut = false;
   constructor(
     color: string,
     dark: string,
-    private radius = 0.085,
-    patch: (m: THREE.MeshStandardMaterial) => THREE.MeshStandardMaterial = (m) => m,
+    private radius: number,
+    patch: (m: THREE.MeshStandardMaterial) => THREE.MeshStandardMaterial,
+    iron: THREE.Material,
   ) {
-    this.material = patch(new THREE.MeshStandardMaterial({ map: strands(color, dark), roughness: 0.9 }));
+    this.material = patch(new THREE.MeshStandardMaterial({ map: yarns(color, dark), roughness: 0.78, vertexColors: true }));
+    this.twine = patch(new THREE.MeshStandardMaterial({ color: '#2a241a', roughness: 0.8 }));
+    this.end = loopEnd(this.material, iron, this.twine, radius);
+    this.group.add(this.end);
   }
   private clear() {
-    for (const m of [this.upper?.mesh, this.lower?.mesh, this.whole]) {
+    for (const m of [this.upper?.twine.mesh, this.lower?.twine.mesh, this.whole?.mesh]) {
       if (!m) continue;
       this.group.remove(m);
       m.geometry.dispose();
     }
     this.upper = this.lower = this.whole = null;
-    this.wholeKey = '';
   }
   /** Straight and tight, from the car to somewhere above the picture. */
   tight(from: THREE.Vector3, to: THREE.Vector3) {
     if (this.cut || this.upper) this.clear();
     this.cut = false;
-    if (!this.whole) {
-      this.whole = new THREE.Mesh(new THREE.CylinderGeometry(this.radius, this.radius, 1, 12, 1, true), this.material);
-      this.whole.castShadow = true;
-      this.whole.frustumCulled = false;
-      this.group.add(this.whole);
-    }
     const long = from.distanceTo(to);
-    const key = long.toFixed(1);
-    if (key !== this.wholeKey) {
-      const uv = this.whole.geometry.getAttribute('uv') as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, i < 13 ? long * 2.6 : 0, (i % 13) / 6);
-      uv.needsUpdate = true;
-      this.wholeKey = key;
+    if (!this.whole || Math.abs(long / this.long - 1) > 0.06) {
+      this.clear();
+      const rings = Math.max(8, Math.round(long / (this.radius * 2 * PITCH)) * 14);
+      this.whole = new Twine(rings, this.radius, this.material);
+      this.whole.lay((i, out) => out.set(0, (i / (rings - 1)) * long, 0));
+      this.long = long;
+      this.group.add(this.whole.mesh);
     }
-    this.whole.position.copy(from).add(to).multiplyScalar(0.5);
-    this.whole.scale.set(1, long, 1);
-    this.whole.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    this.whole.mesh.position.copy(from);
+    this.whole.mesh.scale.set(1, long / this.long, 1);
+    this.whole.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
   }
   /** Cuts it at a height. `push` is the direction of the hand. */
   sever(from: THREE.Vector3, to: THREE.Vector3, at: number, push: number) {
@@ -140,17 +285,17 @@ export class Rope {
         pts.push({ x: v.x, y: v.y, z, px: v.x - kick * free, py: v.y - up * free, pz: z - Math.sin(i) * 0.012 });
       }
       const c = new Chain(pts, this.material, this.radius);
-      this.group.add(c.mesh);
+      this.group.add(c.twine.mesh);
       return c;
     };
     const mid = new THREE.Vector3(from.x, at, from.z);
     this.upper = chain(to, mid, push * 0.05, 0.2);
     this.lower = chain(from, mid, push * 0.07, 0.03);
   }
-  step(dt: number, from: THREE.Vector3, to: THREE.Vector3, roof: number, half: number) {
+  step(dt: number, from: THREE.Vector3, out: THREE.Vector3, to: THREE.Vector3, roof: number, half: number) {
     if (!this.cut || !this.upper || !this.lower) return;
     this.upper.step(dt, to, 16);
-    this.lower.step(dt, from, 16);
+    this.lower.step(dt, from, 16, out);
     this.lower.rest(roof, half);
   }
   draw() {
@@ -161,5 +306,6 @@ export class Rope {
     this.clear();
     this.material.map?.dispose();
     this.material.dispose();
+    this.twine.dispose();
   }
 }

@@ -151,6 +151,19 @@ export const getCover = (id: bigint) => orGone(read<Cover>('get_cover', [sv.u64(
 export const watching = (vault: string) => read<Watch | null | undefined>('watching', [sv.addr(vault)]);
 export const due = (owner: string, asset: string) => read<bigint>('due', [sv.addr(owner), sv.addr(asset)]);
 
+/** About an hour of ledgers. */
+const BACK = 700;
+/** The transaction in which an owner's cover last started or was paid, whoever sent it. The contract announces both. */
+export async function sentBy(what: 'started' | 'paid', vault: string, owner: string) {
+  const { sequence } = await testnet.call<{ sequence: number }>('getLatestLedger');
+  const topics = [sv.sym(what), sv.addr(vault), sv.addr(owner)].map((t) => t.toXDR('base64'));
+  const { events } = await testnet.call<{ events: { txHash: string }[] }>('getEvents', {
+    startLedger: sequence - BACK,
+    filters: [{ type: 'contract', contractIds: [ratchet()], topics: [topics] }],
+  });
+  return events.at(-1)?.txHash ?? null;
+}
+
 /** The newest offers and covers. The contract numbers them from one. */
 const MOST = 150;
 const newest = (count: bigint, most: number) => Array.from({ length: Math.min(most, Number(count)) }, (_, i) => count - BigInt(i));

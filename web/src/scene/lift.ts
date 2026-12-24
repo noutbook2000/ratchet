@@ -5,50 +5,44 @@
 // shoot into the teeth. Without it the car has only the rope.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { Rope } from './rope';
+import { add, block, bolts, channel, clevis, cutOut, PIN, type Bolt } from './parts';
+import { LOOP, Rope } from './rope';
+import { FLAT, SOLE, Spring, TAUT } from './spring';
 import { Sign } from './paint';
+import type { Track } from './rails';
 import { SCALE, TOOTH } from './size';
 
 export const CAR = { w: 4.1, h: 2.9, d: 2.1 };
-const RAIL = CAR.w / 2 + 0.62;
+const ROOF = CAR.h / 2;
+/** Above the middle of the car: the top of its iron beam, and the zero of the spring that sits on it. */
+const BEAM = ROOF + 0.42;
+const SEAT = ROOF + 0.62;
+export const TRACK: Track = { rail: CAR.w / 2 + 0.62, bite: 0.3, level: SEAT - SOLE };
 const GRAVITY = 23;
-const LEAF = RAIL - 0.3;
+/** The front of the plate with the number. */
+const FACE = CAR.d / 2 + 0.06;
 
-/** `ink` is the iron, `paint` the numbers on the car. */
-export type Palette = { wall: string; car: string; ink: string; paint: string; cover: string; rope: string; ropeDark: string };
-export type LiftSize = { /** Units of height for a whole 1.00. */ unit?: number; scale?: number; name?: string };
-type Patch = <M extends THREE.Material>(m: M) => M;
-
-/** A leaf of the spring: a thin box bent into a bow. Its length stays the same, so a flatter one reaches further. */
-class Leaf {
-  readonly mesh: THREE.Mesh;
-  private readonly rest: Float32Array;
-  constructor(
-    material: THREE.Material,
-    private part: number,
-    private drop: number,
-  ) {
-    const g = new THREE.BoxGeometry(2, 0.13, 0.62, 28, 1, 1);
-    this.rest = Float32Array.from(g.getAttribute('position').array);
-    this.mesh = new THREE.Mesh(g, material);
-    this.mesh.castShadow = this.mesh.receiveShadow = true;
-  }
-  bend(bow: number) {
-    const reach = reachOf(bow) * this.part;
-    const p = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-      const u = this.rest[i * 3];
-      const slope = Math.atan2(-2 * bow * u * this.part * this.part, reach);
-      const off = this.rest[i * 3 + 1];
-      p.setXYZ(i, u * reach - Math.sin(slope) * off, bow * (1 - (u * this.part) ** 2) + Math.cos(slope) * off - this.drop, this.rest[i * 3 + 2]);
-    }
-    p.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
-  }
-}
-const reachOf = (bow: number) => LEAF / (1 + (2 / 3) * (bow / LEAF) ** 2);
-const TAUT = 1.12;
-const FLAT = 0.1;
+/** `ink` is the iron, `metal` how much it shines, `paint` the numbers on the car, `dark` what is left where no light gets. */
+export type Palette = {
+  wall: string;
+  car: string;
+  ink: string;
+  metal?: number;
+  dark: string;
+  paint: string;
+  cover: string;
+  rope: string;
+  ropeDark: string;
+  /** A dark room, lit like a studio. */
+  studio?: boolean;
+};
+export type LiftSize = {
+  /** Units of height for a whole 1.00. */ unit?: number;
+  scale?: number;
+  name?: string;
+  /** Hangs in no shaft, so it needs no shoes. */ bare?: boolean;
+};
+export type Patch = <M extends THREE.Material>(m: M) => M;
 
 export type Mode = 'hang' | 'fall' | 'still' | 'wind' | 'pull';
 export type LiftEvents = { crash?: (l: Lift) => void; bite?: (l: Lift) => void; arrive?: (l: Lift) => void; tick?: (l: Lift) => void };
@@ -65,9 +59,17 @@ export class Lift {
   mode: Mode = 'hang';
   y = 0;
   speed = 0;
-  private spring = new THREE.Group();
-  private leaves: Leaf[];
-  private pawls: THREE.Mesh[] = [];
+  private spring: Spring;
+  private ring: THREE.Group;
+  /** The plate with the number, around its first screw. */
+  private front = new THREE.Group();
+  private face = new THREE.Group();
+  private loose = 0;
+  private looseSpeed = 0;
+  private broken = false;
+  private tip = 0;
+  private tipSpeed = 0;
+  private truth = 1;
   private bow = TAUT;
   private bowSpeed = 0;
   private stop = -100;
@@ -91,61 +93,101 @@ export class Lift {
     palette: Palette,
     patch: Patch,
     readonly x = 0,
-    { unit = SCALE, scale = 1, name }: LiftSize = {},
+    { unit = SCALE, scale = 1, name, bare }: LiftSize = {},
   ) {
     this.unit = unit;
     this.scale = scale;
-    const enamel = patch(new THREE.MeshPhysicalMaterial({ color: palette.car, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.28 }));
-    const iron = patch(new THREE.MeshStandardMaterial({ color: palette.ink, roughness: 0.55, metalness: 0.25 }));
-    const white = patch(new THREE.MeshPhysicalMaterial({ color: palette.cover, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.2 }));
-    const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, to: THREE.Group = this.car) => {
-      const mesh = new THREE.Mesh(g, m);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = mesh.receiveShadow = true;
-      to.add(mesh);
-      return mesh;
-    };
-    // The car, hung in a frame of iron.
-    add(new RoundedBoxGeometry(CAR.w, CAR.h, CAR.d, 4, 0.16), enamel, 0, 0, 0);
-    const top = CAR.h / 2;
-    for (const s of [-1, 1]) {
-      add(new RoundedBoxGeometry(0.2, CAR.h + 0.7, 0.72, 2, 0.05), iron, s * (CAR.w / 2 + 0.09), 0.1, 0);
-      for (const y of [-top + 0.1, top + 0.18]) add(new RoundedBoxGeometry(0.3, 0.34, 0.86, 2, 0.05), iron, s * (CAR.w / 2 + 0.24), y, 0);
+    const { metal = 0.3 } = palette;
+    const enamel = patch(new THREE.MeshPhysicalMaterial({ color: palette.car, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.22 }));
+    const iron = patch(new THREE.MeshStandardMaterial({ color: palette.ink, roughness: 0.42, metalness: metal }));
+    const white = patch(new THREE.MeshPhysicalMaterial({ color: palette.cover, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.25 }));
+    const { car } = this;
+    // The car: a box with a plate screwed to its front, where the number is.
+    add(car, new RoundedBoxGeometry(CAR.w, CAR.h, CAR.d, 4, 0.14), enamel);
+    // It hangs on its first screw: the others give way when the car hits the floor.
+    const hole = { x: -CAR.w / 2 + 0.29, y: CAR.h / 2 - 0.29 };
+    this.front.position.set(hole.x, hole.y, 0);
+    this.face.position.set(-hole.x, -hole.y, 0);
+    this.front.add(this.face);
+    car.add(this.front);
+    add(car, block(CAR.w - 0.3, CAR.h - 0.3, 0.02, 0.01), new THREE.MeshBasicMaterial({ color: palette.dark }), 0, 0, CAR.d / 2);
+    add(this.face, block(CAR.w - 0.26, CAR.h - 0.26, 0.12, 0.05), enamel, 0, 0, CAR.d / 2);
+    const heads: Bolt[] = [];
+    for (const x of [-1, 1]) for (const y of [-1, 1]) heads.push([x * hole.x, y * hole.y, FACE]);
+    bolts(this.face, iron, heads, 0.055, 0.03);
+    // The frame it hangs in: channels above and below, bars at the sides, plates over the corners, shoes on the rails.
+    const beam = channel(CAR.w + 0.5, 0.28, 0.22);
+    const more: Bolt[] = [];
+    for (const [y, h] of [
+      [ROOF + 0.28, 1],
+      [-ROOF - 0.16, 0.78],
+    ]) {
+      const front = add(car, beam, iron, 0, y, 0.24);
+      const back = add(car, beam, iron, 0, y, -0.24);
+      back.rotation.y = Math.PI;
+      front.scale.y = back.scale.y = h;
+      for (const x of [-1.25, -0.42, 0.42, 1.25]) more.push([x, y, 0.295]);
     }
-    add(new RoundedBoxGeometry(CAR.w + 0.5, 0.26, 0.8, 2, 0.06), iron, 0, top + 0.28, 0);
-    add(new RoundedBoxGeometry(CAR.w + 0.5, 0.2, 0.8, 2, 0.06), iron, 0, -top - 0.14, 0);
-    const ring = add(new THREE.TorusGeometry(0.2, 0.07, 10, 24), iron, 0, top + 0.56, 0);
-    this.ring = ring;
-    // The cover.
-    this.leaves = [new Leaf(white, 1, 0), new Leaf(white, 0.72, 0.15), new Leaf(white, 0.44, 0.3)];
-    for (const l of this.leaves) this.spring.add(l.mesh);
-    this.clamp = add(new RoundedBoxGeometry(0.42, 0.52, 0.78, 2, 0.06), white, 0, 0, 0, this.spring);
+    const corner = new THREE.Shape();
+    corner.moveTo(-0.17, 0.2);
+    corner.lineTo(0.3, 0.2);
+    corner.lineTo(0.3, 0.06);
+    corner.lineTo(0.05, -0.34);
+    corner.lineTo(-0.17, -0.34);
+    corner.closePath();
+    const plate = cutOut(corner, 0.07, 0.014);
+    const shoe = cutOut(
+      [
+        [-0.16, -0.24],
+        [0.2, -0.24],
+        [0.27, -0.15],
+        [0.27, 0.15],
+        [0.2, 0.24],
+        [-0.16, 0.24],
+      ],
+      0.09,
+      0.014,
+    );
     for (const s of [-1, 1]) {
-      const shape = new THREE.Shape([
-        new THREE.Vector2(-0.5, 0.15),
-        new THREE.Vector2(0.18, 0.15),
-        new THREE.Vector2(0.36, -0.13),
-        new THREE.Vector2(-0.5, -0.13),
-      ]);
-      const g = new THREE.ExtrudeGeometry(shape, { depth: 0.62, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 });
-      g.translate(0, 0, -0.31);
-      if (s < 0) g.rotateY(Math.PI);
-      this.pawls.push(add(g, white, 0, 0, 0, this.spring));
+      const x = s * (CAR.w / 2 + 0.11);
+      add(car, block(0.2, CAR.h + 0.86, 0.5, 0.03), iron, x, 0.06);
+      for (const [y, up] of [
+        [ROOF + 0.22, 1],
+        [-ROOF - 0.12, -1],
+      ]) {
+        const p = add(car, plate, iron, x + s * 0.03, y, 0.49);
+        p.scale.set(-s, up, 1);
+        more.push([x - s * 0.15, y + up * 0.1, 0.525], [x + s * 0.09, y + up * 0.1, 0.525], [x + s * 0.09, y - up * 0.2, 0.525]);
+      }
+      for (const y of bare ? [] : [ROOF - 0.26, -ROOF + 0.26]) {
+        for (const z of [-0.37, 0.37]) add(car, shoe, iron, x + s * 0.25, y, z).scale.x = s;
+        add(car, block(0.12, 0.4, 0.72, 0.02), iron, x + s * 0.12, y);
+        more.push([x + s * 0.34, y + 0.1, 0.415], [x + s * 0.34, y - 0.1, 0.415]);
+      }
     }
-    this.spring.position.y = top + 0.62;
-    this.spring.visible = false;
-    this.car.add(this.spring);
+    bolts(car, iron, more, 0.062, 0.05);
+    // What the rope is tied to when there is no spring.
+    this.ring = new THREE.Group();
+    this.ring.add(clevis(iron));
+    add(this.ring, block(0.62, 0.07, 0.7, 0.02), iron, 0, -PIN - 0.03);
+    this.ring.position.y = BEAM + 0.06 + PIN;
+    car.add(this.ring);
+
+    this.spring = new Spring(white, iron);
+    this.spring.group.position.y = SEAT;
+    this.spring.group.visible = false;
+    car.add(this.spring.group);
 
     this.plate = new Sign('1.0000', palette.paint, 300, patch);
-    this.car.add(this.plate.mesh);
+    this.face.add(this.plate.mesh);
     if (name) {
       this.title = new Sign(name, palette.paint, 200, patch);
-      this.title.place(0, CAR.h * 0.27, CAR.d / 2 + 0.012, CAR.w * 0.84, 0.72);
-      this.car.add(this.title.mesh);
+      this.title.place(0, CAR.h * 0.27, FACE + 0.004, CAR.w * 0.84, 0.72);
+      this.face.add(this.title.mesh);
     }
     this.write('1.00');
 
-    this.rope = new Rope(palette.rope, palette.ropeDark, 0.09, patch);
+    this.rope = new Rope(palette.rope, palette.ropeDark, 0.105, patch, iron);
     this.group.add(this.car, this.rope.group);
     this.group.position.x = x;
     this.group.scale.setScalar(scale);
@@ -157,20 +199,25 @@ export class Lift {
   get at() {
     return this.group.position.y + this.y * this.scale;
   }
-  private ring: THREE.Mesh;
-  private clamp: THREE.Mesh;
-
   write(text: string) {
     if (text === this.seen) return;
     this.seen = text;
     this.plate.write(text);
-    this.plate.place(0, this.title ? -CAR.h * 0.17 : 0, CAR.d / 2 + 0.012, CAR.w * (this.title ? 0.84 : 0.9), CAR.h * 0.5);
+    this.plate.place(0, this.title ? -CAR.h * 0.17 : 0, FACE + 0.004, CAR.w * (this.title ? 0.84 : 0.9), CAR.h * 0.5);
   }
 
-  /** Where the rope is tied. */
-  private hitch() {
-    const local = this.cover && this.stays === null ? this.spring.position.y + this.bow + 0.02 : CAR.h / 2 + 0.7;
-    return new THREE.Vector3(0, this.y + local, 0);
+  /** The pin that the loop of the rope goes around, above the middle of the car. */
+  private get pin() {
+    return this.cover && this.stays === null ? SEAT + Spring.pin(this.bow) : BEAM + 0.06 + PIN;
+  }
+  /** Where the loop ends and the rope begins. */
+  private hitch(y = this.y) {
+    return new THREE.Vector3(Math.sin(this.tip) * LOOP, y + this.pin + Math.cos(this.tip) * LOOP, 0);
+  }
+  /** A car on its bolts stands at a whole tooth, the nearest one. */
+  private rest(value: number) {
+    const y = this.high(value);
+    return this.cover ? Math.round(y / TOOTH) * TOOTH : y;
   }
   private above() {
     return new THREE.Vector3(0, this.y + this.ropeTop, 0);
@@ -185,6 +232,8 @@ export class Lift {
     if (cover && !this.cover) this.coverIn = 1;
     this.cover = cover;
     this.bow = TAUT;
+    this.tip = this.tipSpeed = 0;
+    this.broken = false;
     this.lastTooth = Math.floor(this.y / TOOTH);
     this.rope.tight(this.hitch(), this.above());
   }
@@ -195,9 +244,11 @@ export class Lift {
     this.rope.sever(from, to, Math.min(to.y - 1, Math.max(from.y + 0.8, at === undefined ? from.y + 2.4 : at / this.scale)), push);
     this.topFixed = to;
     this.mode = 'fall';
-    this.stop = this.high(value);
+    this.stop = this.rest(value);
+    this.truth = value;
     this.speed = 0;
     this.leanSpeed = push * 0.25;
+    this.tipSpeed = push * 2;
   }
   private topFixed = new THREE.Vector3();
   /** Turns the car up (or down) to a value, as a winch would. */
@@ -212,16 +263,17 @@ export class Lift {
   drop(value: number) {
     this.mode = 'fall';
     this.stop = this.high(value);
+    this.truth = value;
     this.speed = 0;
   }
   /** Leaves the spring in the teeth where a car of this value would stand, while the car itself goes elsewhere. */
   leave(value: number | null) {
-    this.stays = value === null ? null : this.high(value);
+    this.stays = value === null ? null : Math.round(this.high(value) / TOOTH) * TOOTH;
   }
   private stays: number | null = null;
   /** The height of the spring in the shaft. */
   get springAt() {
-    return this.group.position.y + ((this.stays ?? this.y) + CAR.h / 2 + 0.62) * this.scale;
+    return this.group.position.y + ((this.stays ?? this.y) + SEAT) * this.scale;
   }
   /** Moves the car after a hand that pulls it. */
   pull(value: number) {
@@ -235,6 +287,7 @@ export class Lift {
   }
 
   get value() {
+    if (this.mode === 'still') return this.truth;
     return 1 + (this.y * this.scale) / this.unit;
   }
 
@@ -247,6 +300,7 @@ export class Lift {
         this.y = this.stop;
         this.mode = 'still';
         this.jolt = this.cover ? 0.16 : 0.1 + hard * 0.34;
+        this.broken = !this.cover && hard > 0.3;
         this.joltAt = 0;
         this.bent = this.cover ? 0 : 0.034 * Math.sign(this.leanSpeed || 1);
         this.leanSpeed += (this.cover ? 0.5 : 1.4) * (Math.random() > 0.5 ? 1 : -1);
@@ -285,75 +339,41 @@ export class Lift {
     this.leanSpeed += ((this.bent - this.lean) * 90 - this.leanSpeed * 7) * dt;
     this.lean += this.leanSpeed * dt;
     const drawn = this.y + Math.abs(shake);
+    this.looseSpeed += (((this.broken ? 0.085 : 0) - this.loose) * 60 - this.looseSpeed * 4) * dt;
+    this.loose += this.looseSpeed * dt;
+    this.front.rotation.z = -Math.max(0, this.loose);
 
     this.car.position.set(0, drawn, 0);
     this.car.rotation.z = THREE.MathUtils.clamp(this.lean, -0.05, 0.05) * (this.cover && this.mode === 'still' ? 0.35 : 1);
-    this.spring.visible = this.cover;
+    this.spring.group.visible = this.cover;
     this.ring.visible = !this.cover || this.stays !== null;
     if (this.cover) {
       const fall = this.coverIn ** 2;
-      this.spring.position.y = CAR.h / 2 + 0.62 + fall * 5 + (this.stays === null ? 0 : this.stays - drawn);
-      this.leaves.forEach((l) => l.bend(this.bow));
-      this.clamp.position.y = this.bow - 0.14;
-      const reach = reachOf(this.bow);
-      const slope = Math.atan2(2 * this.bow, reach);
-      this.pawls.forEach((p, i) => {
-        const s = i ? 1 : -1;
-        p.position.set(s * (reach - 0.06), 0, 0);
-        p.rotation.z = -s * slope * 0.55;
-      });
+      this.spring.group.position.y = SEAT + fall * 5 + (this.stays === null ? 0 : this.stays - drawn);
+      this.spring.set(this.bow, this.stays !== null);
     }
-    if (this.rope.cut)
-      this.rope.step(
-        dt,
-        new THREE.Vector3(0, drawn + CAR.h / 2 + (this.cover ? 0.9 + this.bow : 0.74), 0),
-        this.topFixed,
-        drawn + CAR.h / 2 + 0.5,
-        CAR.w / 2 + 0.3,
-      );
+    // With nothing to pull it up, the loop falls over.
+    if (this.rope.cut) {
+      const side = Math.sign(this.tipSpeed || this.tip || 1);
+      this.tipSpeed += (Math.sin(this.tip || side * 0.01) * 30 - this.tipSpeed * 3) * dt;
+      this.tip += this.tipSpeed * dt;
+      if (Math.abs(this.tip) > 1.35) {
+        this.tip = 1.35 * Math.sign(this.tip);
+        this.tipSpeed *= -0.25;
+      }
+      const roof = drawn + (this.cover && this.stays === null ? SEAT + this.bow + 0.36 : BEAM + 0.14);
+      this.rope.step(dt, this.hitch(drawn), new THREE.Vector3(Math.sin(this.tip), Math.cos(this.tip), 0), this.topFixed, roof, CAR.w / 2 + 0.3);
+    }
+    this.rope.end.position.set(0, drawn + this.pin, 0);
+    this.rope.end.rotation.z = -this.tip;
   }
   draw() {
     if (this.rope.cut) this.rope.draw();
-    else this.rope.tight(this.hitch().setY(this.hitch().y), this.above());
+    else this.rope.tight(this.hitch(), this.above());
   }
   dispose() {
     this.rope.dispose();
     this.plate.dispose();
     this.title?.dispose();
   }
-}
-
-/** The two rails of a lift, from one height to another. */
-export function rails(palette: Palette, patch: Patch, x: number, low: number, high: number) {
-  const group = new THREE.Group();
-  const iron = patch(new THREE.MeshStandardMaterial({ color: palette.ink, roughness: 0.5, metalness: 0.3 }));
-  const count = Math.ceil((high - low) / TOOTH);
-  const start = Math.round(low / TOOTH) * TOOTH;
-  const long = count * TOOTH;
-  const tooth = new THREE.Shape([
-    new THREE.Vector2(0.02, 0),
-    new THREE.Vector2(-0.3, 0),
-    new THREE.Vector2(-0.3, -0.05),
-    new THREE.Vector2(0.02, -TOOTH * 0.94),
-  ]);
-  const g = new THREE.ExtrudeGeometry(tooth, { depth: 0.56, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.02, bevelSegments: 1 });
-  g.translate(0, 0, -0.28);
-  const flipped = g.clone().rotateY(Math.PI);
-  const at = new THREE.Matrix4();
-  for (const s of [-1, 1]) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, long, 0.74), iron);
-    bar.position.set(x + s * (RAIL + 0.19), start + long / 2, 0);
-    const flange = new THREE.Mesh(new THREE.BoxGeometry(0.12, long, 1.5), iron);
-    flange.position.set(x + s * (RAIL + 0.4), start + long / 2, -0.3);
-    const teeth = new THREE.InstancedMesh(s > 0 ? g : flipped, iron, count);
-    // The top of a tooth is where a pawl comes to rest: the level of the spring's ends when the car stands at a hundredth.
-    const level = CAR.h / 2 + 0.62 - 0.14;
-    for (let i = 0; i < count; i++) teeth.setMatrixAt(i, at.makeTranslation(x + s * RAIL, start + i * TOOTH + (level % TOOTH), 0));
-    for (const m of [bar, flange, teeth]) {
-      m.castShadow = m.receiveShadow = true;
-      m.frustumCulled = false;
-      group.add(m);
-    }
-  }
-  return group;
 }

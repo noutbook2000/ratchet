@@ -1,21 +1,28 @@
 // The shaft: a wall, light from above that gives out further down, a camera that follows, and dust.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CAR, Lift, rails, type LiftSize, type Palette } from './lift';
+import { CAR, Lift, TRACK, type LiftSize, type Palette } from './lift';
+import { Rails } from './rails';
 import { Sign } from './paint';
 
 export type Dark = { from: number; to: number; least: number };
 const WALL_Z = -1.75;
+/** The size of the piece of brickwork that repeats. */
+const BRICKS = { wide: 3.2, high: 2.4 };
 
 export class Stage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(30, 1, 0.5, 120);
   readonly lifts: Lift[] = [];
   readonly signs: Sign[] = [];
+  private rails: Rails[] = [];
+  private strips: { mesh: THREE.Mesh; maps: THREE.Texture[]; x: number; scale: number }[] = [];
   private renderer: THREE.WebGLRenderer;
   private key: THREE.DirectionalLight;
   private wall: THREE.Mesh;
-  private lamp: THREE.PointLight;
+  private lamp = new THREE.SpotLight('#e6efe2', 900, 0, 0.42, 1, 2);
+  private sparks: { mesh: THREE.InstancedMesh; parts: { p: THREE.Vector3; v: THREE.Vector3; life: number }[] };
+  private rim = new THREE.DirectionalLight('#dbe8ff', 3.2);
   private dust: {
     mesh: THREE.InstancedMesh;
     parts: { p: THREE.Vector3; v: THREE.Vector3; spin: THREE.Vector3; turn: THREE.Euler; size: number; life: number }[];
@@ -43,7 +50,7 @@ export class Stage {
   /** Called before every picture. */
   before: () => void = () => {};
   /** Other things that move by themselves. Each says whether it is still moving. */
-  readonly things: { step: (dt: number) => boolean; group: THREE.Object3D }[] = [];
+  readonly things: { step: (dt: number) => boolean; group?: THREE.Object3D }[] = [];
   private moving = false;
   stiff = 26;
   /** A closer look: how many times closer, and at what beside the followed car. */
@@ -60,11 +67,11 @@ export class Stage {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     const env = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = env.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.42;
+    this.scene.environment = env.fromScene(palette.studio ? studio() : new RoomEnvironment(), palette.studio ? 0.015 : 0.04).texture;
+    this.scene.environmentIntensity = palette.studio ? 0.9 : 0.5;
     env.dispose();
     this.scene.background = new THREE.Color(palette.wall);
-    this.deep.uTint.value.set(palette.ink);
+    this.deep.uTint.value.set(palette.dark);
 
     this.wall = new THREE.Mesh(
       new THREE.PlaneGeometry(160, 90),
@@ -81,8 +88,12 @@ export class Stage {
     this.key.shadow.bias = -0.0004;
     this.key.shadow.normalBias = 0.03;
     this.scene.add(this.key, this.key.target, new THREE.HemisphereLight('#ffffff', palette.wall, 0.55));
-    this.lamp = new THREE.PointLight('#ffe2b0', 0, 9, 1.6);
-    this.scene.add(this.lamp);
+    if (palette.studio) {
+      this.key.intensity = 2.1;
+      // Light from behind draws the edges of dark iron on a dark wall.
+      this.rim.position.set(7, 5, -6);
+      this.scene.add(this.rim, this.rim.target, this.lamp, this.lamp.target);
+    }
 
     const chips = new THREE.InstancedMesh(
       new THREE.TetrahedronGeometry(0.12),
@@ -92,7 +103,15 @@ export class Stage {
     chips.frustumCulled = false;
     chips.count = 0;
     this.dust = { mesh: chips, parts: [] };
-    this.scene.add(chips);
+    const sparks = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 0.022, 0.022),
+      new THREE.MeshBasicMaterial({ color: '#fff0b8', toneMapped: false }),
+      90,
+    );
+    sparks.frustumCulled = false;
+    sparks.count = 0;
+    this.sparks = { mesh: sparks, parts: [] };
+    this.scene.add(chips, sparks);
 
     this.watch = new ResizeObserver(() => this.resize());
     this.watch.observe(canvas);
@@ -135,10 +154,47 @@ export class Stage {
   }
   /** Rails for a lift, between two heights of its car. */
   addRails(l: Lift, low: number, high: number) {
-    const g = rails(this.palette, this.patch, 0, low / l.scale, high / l.scale);
-    g.scale.setScalar(l.scale);
-    g.position.x = l.x;
-    this.scene.add(g);
+    const r = new Rails(this.palette, this.patch, TRACK, low / l.scale, high / l.scale);
+    r.group.scale.setScalar(l.scale);
+    r.group.position.x = l.x;
+    this.rails.push(r);
+    // Between the rails the shaft is brick, under the same paint as the wall.
+    const { mesh, maps } = this.brick(l.scale);
+    this.strips.push({ mesh, maps, x: l.x, scale: l.scale });
+    this.scene.add(mesh);
+    this.scene.add(r.group);
+    return r;
+  }
+  private brick(scale: number) {
+    const maps = bricks();
+    for (const t of maps) t.repeat.y = 90 / (BRICKS.high * scale);
+    const m = this.patch(
+      new THREE.MeshStandardMaterial({
+        color: this.palette.wall,
+        map: maps[0],
+        bumpMap: maps[1],
+        bumpScale: this.palette.studio ? 5 : 2.5,
+        roughness: 0.86,
+      }),
+    );
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 90), m);
+    mesh.position.z = WALL_Z + 0.006;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    return { mesh, maps };
+  }
+  /** Wherever the camera is, the brick begins behind one rail and ends behind the other. */
+  private lay() {
+    const { x: cx, z: cz } = this.camera.position;
+    for (const { mesh, maps, x, scale } of this.strips) {
+      const [a, b] = [-1, 1].map((s) => cx + ((x + s * (TRACK.rail + 0.3) * scale - cx) * (cz - WALL_Z)) / cz);
+      mesh.position.x = (a + b) / 2;
+      mesh.scale.x = b - a;
+      for (const t of maps) {
+        t.repeat.x = (b - a) / (BRICKS.wide * scale);
+        t.offset.x = (a - x) / (BRICKS.wide * scale);
+      }
+    }
   }
   addSign(text: string, color: string, size = 400) {
     const s = new Sign(text, color, size, this.patch);
@@ -157,9 +213,9 @@ export class Stage {
     }
     this.floor.position.y = y - (CAR.h / 2 + 0.26) * scale;
   }
-  addThing(t: { step: (dt: number) => boolean; group: THREE.Object3D }) {
+  addThing(t: { step: (dt: number) => boolean; group?: THREE.Object3D }) {
     this.things.push(t);
-    this.scene.add(t.group);
+    if (t.group) this.scene.add(t.group);
   }
   /** Just off the wall, and how much bigger the picture is there than at the cars. */
   get wallZ() {
@@ -200,7 +256,7 @@ export class Stage {
   shake(size: number) {
     this.shaking = Math.max(this.shaking, size);
   }
-  burst(x: number, y: number, n: number, power: number) {
+  burst(x: number, y: number, n: number, power: number, size = 1) {
     for (let i = 0; i < n; i++) {
       const side = Math.random() * 2 - 1;
       this.dust.parts.push({
@@ -208,11 +264,26 @@ export class Stage {
         v: new THREE.Vector3(side * power * 0.8, Math.random() * power, Math.random() * power * 0.5),
         spin: new THREE.Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12),
         turn: new THREE.Euler(),
-        size: 0.3 + Math.random() ** 2 * 1.3,
+        size: size * (0.3 + Math.random() ** 2 * 1.3),
         life: 1.6,
       });
     }
     this.dust.parts = this.dust.parts.slice(-60);
+  }
+  /** Iron on iron. `way` is where they fly: -1 left, 1 right. */
+  spark(x: number, y: number, way: number, n = 26) {
+    if (this.still) return;
+    for (let i = 0; i < n; i++) {
+      const fast = 2 + Math.random() * 7;
+      const up = (Math.random() - 0.25) * 2.2;
+      this.sparks.parts.push({
+        p: new THREE.Vector3(x, y, 0.3),
+        v: new THREE.Vector3(way * Math.cos(up) * fast, Math.sin(up) * fast, Math.random() * 4),
+        life: 0.25 + Math.random() * 0.45,
+      });
+    }
+    this.sparks.parts = this.sparks.parts.slice(-90);
+    this.wake(1);
   }
   /** Where the pointer is, from -1 to 1. The picture leans with it a little. */
   look(x: number, y: number) {
@@ -246,7 +317,8 @@ export class Stage {
     const past = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.left -= past;
-    const busy = this.lifts.some((l) => l.mode !== 'hang' && l.mode !== 'still') || this.dust.parts.length > 0 || this.moving;
+    const busy =
+      this.lifts.some((l) => l.mode !== 'hang' && l.mode !== 'still') || this.dust.parts.length > 0 || this.sparks.parts.length > 0 || this.moving;
     this.advance(past);
     this.render();
     this.frame = busy || this.left > 0 ? requestAnimationFrame(this.tick) : 0;
@@ -276,6 +348,13 @@ export class Stage {
         d.life -= dt;
       }
       this.dust.parts = this.dust.parts.filter((d) => d.life > 0);
+      for (const d of this.sparks.parts) {
+        d.v.y -= 14 * dt;
+        d.v.multiplyScalar(1 - dt * 1.5);
+        d.p.addScaledVector(d.v, dt);
+        d.life -= dt;
+      }
+      this.sparks.parts = this.sparks.parts.filter((d) => d.life > 0);
     }
   }
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -293,22 +372,36 @@ export class Stage {
     const y = this.lookY + this.up * k + this.near.y;
     this.camera.position.set(x + (this.side + this.lean.x * 0.9 * lean) * k + sx, y + this.lean.y * 0.4 * lean * k + sy, this.distance * k);
     this.camera.lookAt(x + sx * 0.6, y + sy * 0.6, 0);
+    this.lay();
     this.wall.position.y = this.lookY;
-    this.key.position.set(-5.5, this.lookY + 13, 10);
-    this.key.target.position.set(0, this.lookY, 0);
-    const half = Math.max(this.view.w / 2 + 2, 8);
+    // The shadows are as fine as the picture is close.
+    this.key.position.set(x - 5.5, y + 13, 10);
+    this.key.target.position.set(x, y, 0);
+    const half = Math.max(this.view.w / 2 + 2, this.view.h / 2 + 2, 8) * Math.min(1, k * 1.25);
     const c = this.key.shadow.camera;
-    if (c.right !== half) {
+    if (Math.abs(c.right / half - 1) > 0.002) {
       [c.left, c.right, c.top, c.bottom, c.near, c.far] = [-half, half, half, -half, 1, 40];
       c.updateProjectionMatrix();
     }
-    this.lamp.position.set(this.lifts[0]?.x ?? 0, this.lookY - 2.4, 3);
+    const mid = this.lifts[0]?.x ?? 0;
+    this.lamp.position.set(mid - 1, y + 11, 3.2);
+    this.lamp.target.position.set(mid + 0.3, y - 1.5, WALL_Z);
+    this.rim.position.set(x + 7, y + 5, -6);
+    this.rim.target.position.set(x, y, 0);
     const m = new THREE.Matrix4();
     this.dust.parts.forEach((d, i) =>
       this.dust.mesh.setMatrixAt(i, m.compose(d.p, new THREE.Quaternion().setFromEuler(d.turn), new THREE.Vector3(d.size, d.size, d.size))),
     );
     this.dust.mesh.count = this.dust.parts.length;
     this.dust.mesh.instanceMatrix.needsUpdate = true;
+    this.sparks.parts.forEach((d, i) => {
+      const fast = d.v.length();
+      const thin = Math.min(1, d.life * 5) * Math.min(1, k * 1.6);
+      const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.v.clone().divideScalar(fast || 1));
+      this.sparks.mesh.setMatrixAt(i, m.compose(d.p, turn, new THREE.Vector3(0.04 + fast * 0.035, thin, thin)));
+    });
+    this.sparks.mesh.count = this.sparks.parts.length;
+    this.sparks.mesh.instanceMatrix.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
   }
   dispose() {
@@ -316,6 +409,8 @@ export class Stage {
     this.watch.disconnect();
     for (const l of this.lifts) l.dispose();
     for (const s of this.signs) s.dispose();
+    for (const r of this.rails) r.dispose();
+    for (const t of this.strips.flatMap((x) => x.maps)) t.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
@@ -324,4 +419,61 @@ export class Stage {
     this.scene.environment?.dispose();
     this.renderer.dispose();
   }
+}
+
+/** What a studio reflects: black all around, a big soft light above, tall narrow ones at the sides. */
+function studio() {
+  const scene = new THREE.Scene();
+  const panel = (w: number, h: number, at: [number, number, number], bright: number, color = '#ffffff') => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(bright), side: THREE.DoubleSide }),
+    );
+    m.position.set(...at);
+    m.lookAt(0, 0, 0);
+    scene.add(m);
+  };
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(20), new THREE.MeshBasicMaterial({ color: '#0a0d0b', side: THREE.BackSide })));
+  panel(7, 5, [0, 8, 3], 5);
+  panel(1.2, 11, [-8, 1, 3], 9, '#fff1dc');
+  panel(0.8, 11, [8, 1, 1], 9, '#dcebff');
+  panel(9, 1.2, [0, -7, 5], 1.2);
+  panel(7, 5, [0, 1, 11], 0.35);
+  return scene;
+}
+
+/** A piece of painted brickwork that repeats: its colour, and its relief. */
+function bricks() {
+  const [w, h, rows, across] = [512, 384, 8, 4];
+  const paper = () => {
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [w, h];
+    return c.getContext('2d')!;
+  };
+  const [color, relief] = [paper(), paper()];
+  color.fillStyle = '#c4c4c4';
+  relief.fillStyle = '#000';
+  for (const g of [color, relief]) g.fillRect(0, 0, w, h);
+  const [bw, bh] = [w / across, h / rows];
+  relief.filter = 'blur(1.6px)';
+  for (let r = 0; r < rows; r++)
+    for (let i = -1; i <= across; i++) {
+      // The same brick has to come out the same on both sides of the seam.
+      const id = r * 7 + ((i + across) % across) * 13;
+      const luck = Math.abs(Math.sin(id * 12.9898) * 43758.5453) % 1;
+      const x = i * bw + (r % 2 ? bw / 2 : 0);
+      const tone = Math.round(232 + luck * 23);
+      color.fillStyle = `rgb(${tone},${tone},${tone})`;
+      color.fillRect(x + 3, r * bh + 3, bw - 6, bh - 6);
+      const lift = Math.round(175 + luck * 80);
+      relief.fillStyle = `rgb(${lift},${lift},${lift})`;
+      relief.fillRect(x + 4, r * bh + 4, bw - 8, bh - 8);
+    }
+  return [color, relief].map((g, i) => {
+    const t = new THREE.CanvasTexture(g.canvas);
+    if (!i) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    return t;
+  });
 }

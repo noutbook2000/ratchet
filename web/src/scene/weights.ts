@@ -1,34 +1,58 @@
-// A backer's money as a pile of iron plates: one for every thousand, thinner ones for hundreds, tens and ones.
+// A backer's money as a pile of cast plates on two rods: one for every thousand, thinner ones for hundreds, tens and ones.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Sign } from './paint';
+import { add, block, bolts, cutOut } from './parts';
+import type { Palette, Patch } from './lift';
 
 const SIZES = [
-  { of: 100_000, w: 6.2, h: 1.25 },
-  { of: 10_000, w: 5.7, h: 1.05 },
-  { of: 1_000, w: 5.1, h: 0.86 },
-  { of: 100, w: 4.2, h: 0.62 },
-  { of: 10, w: 3.4, h: 0.46 },
-  { of: 1, w: 2.7, h: 0.36 },
-];
+  { of: 100_000, w: 6.2, h: 1.25, paint: 'car' },
+  { of: 10_000, w: 5.7, h: 1.05, paint: 'rope' },
+  { of: 1_000, w: 5.1, h: 0.9, paint: 'ink' },
+  { of: 100, w: 4.4, h: 0.66, paint: 'cover' },
+  { of: 10, w: 3.7, h: 0.5, paint: 'ink' },
+  { of: 1, w: 3.1, h: 0.4, paint: 'cover' },
+] as const;
+/** Half the distance between the rods, and the height of the foot they stand in. */
+const RODS = 1.05;
+const FOOT = 0.2;
+const DEEP = 2.2;
 const GAP = 0.035;
 type Plate = { group: THREE.Group; sign: Sign; of: number; h: number; y: number; goal: number; speed: number; still: boolean };
 
 export class Weights {
   readonly group = new THREE.Group();
   private plates: Plate[] = [];
-  private iron: THREE.Material;
-  private shapes = new Map<number, THREE.BufferGeometry>();
+  private paints = new Map<string, THREE.Material>();
+  private shapes = new Map<number, [slab: THREE.BufferGeometry, rim: THREE.BufferGeometry]>();
   /** The height of the whole pile. */
   high = 0;
   /** A plate has landed, with this much force. */
   onLand: (y: number, force: number) => void = () => {};
   constructor(
-    private patch: <M extends THREE.Material>(m: M) => M,
-    ink: string,
-    private paint: string,
+    private patch: Patch,
+    private palette: Palette,
   ) {
-    this.iron = patch(new THREE.MeshPhysicalMaterial({ color: ink, roughness: 0.45, metalness: 0.2, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
+    const steel = patch(new THREE.MeshStandardMaterial({ color: '#8d9791', roughness: 0.3, metalness: 0.55 }));
+    for (const x of [-RODS, RODS]) add(this.group, new THREE.CylinderGeometry(0.1, 0.1, 80, 24), steel, x, 40);
+    add(this.group, block(6.7, FOOT, DEEP + 0.35, 0.04), steel, 0, FOOT / 2);
+    bolts(
+      this.group,
+      steel,
+      [-3.1, 3.1].flatMap((x) => [-0.95, 0.95].map((z) => [x, FOOT, z, 'up'] as const)).map((b) => [...b]),
+      0.12,
+      0.09,
+    );
+  }
+  private paint(name: (typeof SIZES)[number]['paint']) {
+    let m = this.paints.get(name);
+    if (!m)
+      this.paints.set(
+        name,
+        (m = this.patch(
+          new THREE.MeshPhysicalMaterial({ color: this.palette[name], roughness: 0.5, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.35 }),
+        )),
+      );
+    return m;
   }
   /** Puts plates on or takes them off until the pile is worth this much. */
   pile(amount: number) {
@@ -39,7 +63,7 @@ export class Weights {
       return Array.from({ length: n }, () => s);
     });
     const kept: Plate[] = [];
-    let y = 0;
+    let y = FOOT;
     let wait = 0;
     const old = [...this.plates];
     for (const s of want) {
@@ -60,14 +84,15 @@ export class Weights {
   private make(s: (typeof SIZES)[number], y: number): Plate {
     const group = new THREE.Group();
     let shape = this.shapes.get(s.of);
-    if (!shape) this.shapes.set(s.of, (shape = new RoundedBoxGeometry(s.w, s.h, 2.3, 4, Math.min(0.14, s.h * 0.3))));
-    const mesh = new THREE.Mesh(shape, this.iron);
-    mesh.castShadow = mesh.receiveShadow = true;
-    const sign = new Sign(s.of.toLocaleString('en-US'), this.paint, 200, this.patch);
-    sign.place(0, 0, 1.162, s.w * 0.7, s.h * 0.78);
-    group.add(mesh, sign.mesh);
+    if (!shape) this.shapes.set(s.of, (shape = [slab(s.w, s.h), rim(s.w, s.h)]));
+    const m = this.paint(s.paint);
+    add(group, shape[0], m);
+    add(group, shape[1], m, 0, 0, DEEP / 2 + 0.02);
+    const sign = new Sign(s.of.toLocaleString('en-US'), s.paint === 'ink' ? '#ffffff' : this.palette.paint, 200, this.patch);
+    sign.place(0, 0, DEEP / 2 + 0.004, s.w * 0.66, s.h * 0.66);
+    group.add(sign.mesh);
     group.position.y = y;
-    group.rotation.y = (Math.random() - 0.5) * 0.07;
+    group.rotation.y = (Math.random() - 0.5) * 0.045;
     this.group.add(group);
     return { group, sign, of: s.of, h: s.h, y, goal: y, speed: 0, still: false };
   }
@@ -93,4 +118,27 @@ export class Weights {
     }
     return busy;
   }
+}
+
+const rounded = (path: THREE.Path, w: number, h: number, r: number) => {
+  const [x, y] = [w / 2, h / 2];
+  path.moveTo(-x + r, -y);
+  path.lineTo(x - r, -y).absarc(x - r, -y + r, r, -Math.PI / 2, 0, false);
+  path.lineTo(x, y - r).absarc(x - r, y - r, r, 0, Math.PI / 2, false);
+  path.lineTo(-x + r, y).absarc(-x + r, y - r, r, Math.PI / 2, Math.PI, false);
+  path.lineTo(-x, -y + r).absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5, false);
+  return path;
+};
+/** Cast lying down: rounded corners, and holes for the rods. */
+function slab(w: number, h: number) {
+  const s = rounded(new THREE.Shape(), w, DEEP, 0.24) as THREE.Shape;
+  for (const x of [-RODS, RODS]) s.holes.push(new THREE.Path().absarc(x, 0, 0.16, 0, Math.PI * 2, true));
+  return cutOut(s, h, 0.05).rotateX(-Math.PI / 2);
+}
+/** The raised edge around the number. */
+function rim(w: number, h: number) {
+  const [wide, high, edge] = [w - 0.42, h - 0.08, Math.min(0.09, h * 0.11)];
+  const s = rounded(new THREE.Shape(), wide, high, Math.min(0.16, high / 3)) as THREE.Shape;
+  s.holes.push(rounded(new THREE.Path(), wide - 2 * edge, high - 2 * edge, Math.min(0.1, high / 4)));
+  return cutOut(s, 0.09, 0.02);
 }

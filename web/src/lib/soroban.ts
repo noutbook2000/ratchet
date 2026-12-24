@@ -18,6 +18,7 @@ export const sv = {
   i128: (v: bigint) => nativeToScVal(v, { type: 'i128' }),
   u64: (v: bigint | number) => nativeToScVal(BigInt(v), { type: 'u64' }),
   u32: (v: number) => nativeToScVal(v, { type: 'u32' }),
+  sym: (s: string) => xdr.ScVal.scvSymbol(s),
   /** A contracttype struct: a map with symbol keys in sorted order. */
   struct: (fields: Record<string, xdr.ScVal>) =>
     xdr.ScVal.scvMap(

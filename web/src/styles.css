@@ -54,7 +54,7 @@ ul {
   display: flex;
   gap: clamp(0.7rem, 1.65vw, 1.7rem);
   padding: 1.1rem var(--pad);
-  font-size: clamp(0.86rem, 1.22vw, 1.15rem);
+  font-size: clamp(14px, 1.22vw, 1.15rem);
   font-weight: 650;
 }
 .top a {
@@ -82,7 +82,10 @@ ul {
   text-decoration: none;
   cursor: pointer;
   clip-path: polygon(0 0, 100% 0, calc(100% - 0.8em) 100%, 0 100%);
-  transition: padding 0.2s;
+  transition:
+    padding 0.2s,
+    background 0.3s,
+    color 0.3s;
 }
 .btn:hover {
   padding-right: 2.4em;
@@ -283,8 +286,14 @@ input[type='range']::-moz-range-thumb {
   margin: 1.1rem 0 1.5rem;
 }
 .drop.falling .drop-words,
-.drop.lost .drop-words {
+.drop.lost .drop-words,
+.drop.rising .drop-words {
   color: var(--paper);
+}
+/* The black floor is still behind the words while the car goes up. */
+.drop.rising .btn {
+  background: var(--paper);
+  color: var(--ink);
 }
 
 /* The parts, close up */
@@ -313,10 +322,32 @@ input[type='range']::-moz-range-thumb {
   transition: opacity 0.4s 0.15s;
 }
 
+/* Where one room ends and the next begins, the edge is cut like the rail */
+.hanging,
+.limits {
+  position: relative;
+}
+.hanging::before,
+.limits::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: -1px 0 auto;
+  height: 2.2rem;
+  background: linear-gradient(to bottom right, var(--above) 49.7%, transparent 50.3%) 0 0 / 3.2rem 100% repeat-x;
+  pointer-events: none;
+}
+.hanging {
+  --above: #0b0f0c;
+}
+.limits {
+  --above: #f5f3e7;
+}
+
 /* Five vaults on five ropes */
 .hanging-words {
   position: absolute;
-  top: clamp(2.2rem, 7vh, 7rem);
+  top: clamp(3.6rem, 10vh, 8rem);
   left: var(--pad);
   right: var(--pad);
   display: grid;
@@ -326,6 +357,10 @@ input[type='range']::-moz-range-thumb {
 .hanging-words h2 .figure {
   font-size: 1.75em;
   line-height: 0.95;
+}
+/* The long shadows end before the room does. */
+.hanging canvas {
+  mask-image: linear-gradient(#000 78%, transparent 97%);
 }
 .hanging-why {
   position: absolute;
@@ -579,7 +614,7 @@ input[type='range']::-moz-range-thumb {
     height: 135svh;
   }
   .hanging-words {
-    top: 2.4rem;
+    top: 3.2rem;
   }
   .hanging-why {
     right: var(--pad);

@@ -42,8 +42,7 @@ export function Drop() {
     };
     l.on.bite = () => {
       s.shake(0.35);
-      s.burst(l.x - 2.6, l.y + 2, 7, 3);
-      s.burst(l.x + 2.6, l.y + 2, 7, 3);
+      for (const way of [-1, 1]) s.spark(l.x + way * 2.5, l.y + 2, -way);
       s.close = { by: s.view.tall ? 1 : 1.12, x: s.view.tall ? 0 : 0.35, y: 0.3 };
       set('held');
     };

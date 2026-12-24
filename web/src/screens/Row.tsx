@@ -53,7 +53,7 @@ export function Row() {
           stage.current = s;
           s.room = (tall) => (tall ? { w: 7, h: 14, up: 0, side: 0 } : { w: 19, h: 11, up: 0, side: 0 });
           s.follow = () => 0;
-          VAULTS.forEach((v) => s.addLift(0, { unit: 9, scale: SIZE, name: v.name }));
+          VAULTS.forEach((v) => s.addLift(0, { unit: 9, scale: SIZE, name: v.name, bare: true }));
           s.layout = arrange;
           s.dark(-50, -60, 1);
         }}

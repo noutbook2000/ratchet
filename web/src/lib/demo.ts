@@ -2,7 +2,7 @@
 // one of the savers has a cover. Every step is a real transaction, the coins are play money.
 import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk';
 import { coinsOf, fund, TESTNET, units } from './config';
-import { balance, buyCover, deposit, getCover, makeOffer, newVault, report, rob, settle, startCover, worth } from './ratchet';
+import { balance, buyCover, deposit, getCover, makeOffer, newVault, report, rob, sentBy, settle, startCover, worth } from './ratchet';
 import { ContractError, type Signer } from './soroban';
 
 export const DEPOSIT = 1_000;
@@ -77,6 +77,7 @@ export class DemoRun {
       throw e;
     });
     if (started) told('Cover starts', started.hash);
+    else await this.byBot('started', 'The bot starts the cover', told);
     // From here on only what the saver is paid matters, not what the faucet gave.
     const [covered, open] = await Promise.all([this.covered, this.open].map((w) => balance(TESTNET.coin, w.address)));
     this.had = { covered: coinsOf(covered), open: coinsOf(open) };
@@ -99,7 +100,14 @@ export class DemoRun {
     // Nothing left to pay: too early, or the bot has already sent it.
     const before = (await getCover(this.cover))?.paid ?? 0n;
     if (before === 0n) throw new Error('The number has not been down for long enough yet. Press again.');
+    await this.byBot('paid', 'Payment, sent by the bot', told);
     return coinsOf(before);
+  }
+
+  /** The bot was first. Its transaction belongs on the list as well, but a list without it is no reason to stop. */
+  private async byBot(what: 'started' | 'paid', label: string, told: Told) {
+    const hash = await sentBy(what, this.vault, this.covered.address).catch(() => null);
+    if (hash) told(label, hash);
   }
 
   /** What each saver has: the worth of the shares, and what arrived in the wallet since the cover began. */

@@ -181,7 +181,7 @@ function Pair({ step, has, children }: { step: Step; has: { open: number; covere
       label="Two cars in two shafts, one for each saver"
       build={(s) => {
         stage.current = s;
-        s.room = (tall) => (tall ? { w: 11.4, h: 11.4, up: 0, side: 0 } : { w: 18.8, h: 11.8, up: -0.1, side: -2.5, x: -4.1 });
+        s.room = (tall) => (tall ? { w: 11.4, h: 11.4, up: 0, side: 0 } : { w: 20, h: 11.8, up: -0.1, side: -2.5, x: -4.6 });
         s.follow = () => 0;
         for (const x of [-2.75, 2.75]) {
           const l = s.addLift(x, { unit: 10.4, scale: 0.82, name: x < 0 ? 'First saver' : 'Second saver' });

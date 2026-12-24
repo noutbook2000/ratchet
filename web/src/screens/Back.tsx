@@ -160,7 +160,7 @@ function Pile({ amount }: { amount: number }) {
         s.addFloor(1.71, 1, s.view.tall ? -80 : -3.3);
         import('../scene/weights').then(({ Weights }) => {
           if (!here) return;
-          const weights = new Weights(s.patch, s.palette.ink, '#ffffff');
+          const weights = new Weights(s.patch, s.palette);
           weights.onLand = (y, force) => {
             s.shake(Math.min(0.5, force / 50));
             if (force > 8) s.burst(0, y, 5, 2.5);

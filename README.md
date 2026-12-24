@@ -12,6 +12,9 @@ Three dollar vaults on Stellar, sentUSDC, sentPYUSD and earnUSDC, hold about **$
 2026). They have limits and guards of their own. We looked for a cover from outside, with somebody else's money
 behind it, and found none for vaults on Stellar.
 
+**[Open the site](https://ratchet-gilt.vercel.app)** and cut the rope, or go straight to
+[the robbery on testnet](https://ratchet-gilt.vercel.app/#/demo). No wallet needed.
+
 Think of a lift. The car is the vault's number, and the only thing holding it is a rope: trust in the vault. In
 1854 [Elisha Otis](https://www.asme.org/topics-resources/content/elisha-graves-otis) stood on a lift in New York
 and had the rope cut. A spring caught the toothed rails and the platform dropped a few inches. Ratchet is that spring.
@@ -117,7 +120,7 @@ We have no connection to the teams behind these vaults, and nothing here says th
 | Page | Network | What you do there |
 | --- | --- | --- |
 | Home | mainnet, read-only | See the number of the robbed pool, live, and how a cover would have held |
-| Check a vault | mainnet, read-only | Pick one of five vaults or paste an address. Pull the tooth to see what a fall would cost |
+| Check a vault | mainnet, read-only | Pick one of five vaults or paste an address. Pull the car down to see what a fall would cost |
 | Demo | testnet | Two savers, one vault. Rob it, and watch one of them get paid. No wallet needed |
 | Your covers | testnet | Put coins in the practice vault, cover the shares, be paid, take them back |
 | Back a vault | testnet | Lock coins behind a vault for a fee, take back what is free |

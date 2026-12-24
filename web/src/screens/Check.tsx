@@ -44,7 +44,7 @@ const Known = ({ but }: { but?: string }) => (
 /** How a loss would show up in this vault, from its own settings. */
 function howItFalls(v: Vault) {
   const says: string[] = [];
-  if (v.dailyLoss === 1) says.push('Its curator can write off everything in one go.');
+  if (v.dailyLoss === 1) says.push('Its curator can write off everything that is lent out within one day.');
   else if (v.dailyLoss) says.push(`Its curator can write off at most ${percent(v.dailyLoss)} of what is lent out per day, so a big loss would come in steps, and so would the payment.`);
   if (v.onWallets && v.onWallets > 0.5) says.push(`${percent(v.onWallets)} of its coins are out in the curator’s wallets. What they are worth is the curator’s word.`);
   if (v.paused) says.push('It is paused right now.');

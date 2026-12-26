@@ -5,6 +5,8 @@ type Deployment = {
   deployedAt: string | null;
   /** The Ratchet contract. */
   ratchet: string | null;
+  /** Coins into a vault and covered with one signature, and out again. It holds nothing itself. */
+  landing: string | null;
   /** A demo vault everyone shares, for trying the site with a wallet. */
   practice: string | null;
   /** A second demo vault on the same coin. Its shares may stand behind covers, and go on earning there. */
@@ -34,12 +36,12 @@ export const MAINNET = {
 export const testnet = new Chain([TESTNET.rpc], TESTNET.passphrase);
 export const mainnet = new Chain(MAINNET.rpcs, MAINNET.passphrase, 8);
 
-export const isLive = Boolean(TESTNET.ratchet && TESTNET.practice && TESTNET.reserve && TESTNET.vaultCode);
+export const isLive = Boolean(TESTNET.ratchet && TESTNET.landing && TESTNET.practice && TESTNET.reserve && TESTNET.vaultCode);
 
 const REPO = 'https://github.com/noutbook2000/ratchet';
 export const INSIDE = {
   code: REPO,
-  calls: `${REPO}#what-is-in-the-contract`,
+  wallets: `${REPO}/blob/main/docs/for-wallets.md`,
   threats: `${REPO}/blob/main/docs/threat-model.md`,
   contract: TESTNET.ratchet && `${TESTNET.explorer}/contract/${TESTNET.ratchet}`,
 };

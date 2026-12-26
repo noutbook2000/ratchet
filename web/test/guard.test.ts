@@ -51,6 +51,24 @@ refused('refuses to lock coins when shares were to be locked', behind, [pledge([
 refused('refuses shares that move and coins on top', behind, [pledge([move(RESERVE, owner, RATCHET, 1_000n), steal])], true, {}, behind);
 refused('refuses another vault behind it than the one that was named', pledge([], contract(5)), [behind], true, {}, behind);
 
+const LANDING = contract(6);
+const enter = (coins: Call, cover: Call): Call => ({ contract: LANDING, fn: 'enter', args: [owner, VAULT, 1n, 1_001n, 1_000n, 30n], inner: [coins, cover] });
+const inside = move(COIN, owner, LANDING, 1_001n);
+const covered = enter(inside, buy());
+test('lets through exactly the coins and the cover that go in with one signature', check(covered, [covered], true, {}, covered));
+refused('refuses more coins than were to go in', covered, [enter(move(COIN, owner, LANDING, 9_999n), buy())], true, {}, covered);
+refused('refuses coins that go to somebody else', covered, [enter(move(COIN, owner, thief, 1_001n), buy())], true, {}, covered);
+refused('refuses to put coins in without the cover', covered, [{ ...covered, inner: [inside] }], true, {}, covered);
+refused('refuses a vault that asks for more while the shares are handed over', covered, [enter(inside, buy([shares, steal]))], true, {}, covered);
+
+const redeem = (to: string): Call => ({ contract: VAULT, fn: 'redeem', args: [900n, to, owner, owner], inner: [] });
+const close: Call = { contract: RATCHET, fn: 'close', args: [7n], inner: [] };
+const leave = (inner: Call[]): Call => ({ contract: LANDING, fn: 'leave', args: [owner, VAULT, 7n, 900n, 890n], inner });
+const out = leave([close, redeem(owner)]);
+test('lets through exactly the way out with one signature', check(out, [out], true, {}, out));
+refused('refuses a way out that ends in another pocket', out, [leave([close, redeem(thief)])], true, {}, out);
+refused('refuses a way out that ends another cover', out, [leave([{ ...close, args: [8n] }, redeem(owner)])], true, {}, out);
+
 const start: Call = { contract: RATCHET, fn: 'settle', args: [7n], inner: [] };
 test('a step anyone may take asks for no approval', check(start, [], false, {}, start));
 refused('refuses an approval in a step that needs none', start, [steal], false, {}, start);

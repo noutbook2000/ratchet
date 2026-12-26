@@ -1,4 +1,4 @@
-// A saver's side: put coins in the practice vault, cover the shares, see what the cover waits for.
+// A saver's side: coins go into the practice vault covered, and come out again. In between, what the cover waits for.
 import { useEffect, useRef, useState } from 'react';
 import { Connect, Connected, useWallet } from '../components/Connect';
 import { Blank } from '../components/Blank';
@@ -13,8 +13,11 @@ import {
   deposit,
   due,
   collect,
+  enter,
   everything,
+  feeFor,
   inShares,
+  leave,
   perYear,
   priceOf,
   redeem,
@@ -139,12 +142,8 @@ function Row({ c, book, wallet, work, now }: { c: Mine; book: Book; wallet: Wall
     void: ['Get the shares back', 'Returning', () => release(wallet, c.id)],
   };
   const step = next[s.is];
-  const ends =
-    s.is === 'void' ? null : (
-      <button className="link" disabled={!!work.busy} onClick={() => work.run('Taking back', () => closeCover(wallet, c.id))}>
-        Take the shares back
-      </button>
-    );
+  /** Down, and not yet paid: who leaves now goes without the payment. */
+  const early = s.is === 'unseen' || s.is === 'confirming';
   return (
     <li className="row">
       <b className="figure">{coins(coinsOf(c.shares))}</b>
@@ -159,19 +158,69 @@ function Row({ c, book, wallet, work, now }: { c: Mine; book: Book; wallet: Wall
           </button>
         )}
       </p>
-      {ends}
+      {s.is !== 'void' && (
+        <p className="ways">
+          {!early && offer && (
+            <button className="link" disabled={!!work.busy} onClick={() => work.run('Leaving', () => leave(wallet, c.id, offer.fee_bps))}>
+              {work.busy === 'Leaving' ? 'Taking it out' : 'Take it all out, in XLM'}
+            </button>
+          )}
+          <button className="link" disabled={!!work.busy} onClick={() => work.run('Taking back', () => closeCover(wallet, c.id, offer?.fee_bps ?? 0))}>
+            {early ? 'Take the shares back, without the payment' : 'Take back only the shares'}
+          </button>
+        </p>
+      )}
     </li>
   );
 }
 
+/** Who backs the practice vault now, the cheapest first. */
+const backers = (book: Book) =>
+  book.offers
+    .filter((o) => o.vault === practice && o.free >= units(1) && Number(o.until) > book.at + DAY)
+    .filter((o) => !inShares(o) || book.bonds.get(o.bond)?.slipping === false)
+    .sort((a, b) => a.fee_bps - b.fee_bps || Number(inShares(a)) - Number(inShares(b)));
+/** The most an offer can still pay, in coins. */
+const pays = (book: Book, o: Offer) =>
+  inShares(o) ? (coinsOf(o.free) * (Number(book.bonds.get(o.bond)?.price ?? 0n) / 1e12)) / SPARE : coinsOf(o.free);
+
+type Pick = { book: Book; good: ({ id: bigint } & Offer)[]; offer: { id: bigint } & Offer; set: (id: string) => void };
+const Backer = ({ book, good, offer, set }: Pick) => (
+  <select aria-label="Backer" value={String(offer.id)} onChange={(e) => set(e.target.value)}>
+    {good.map((o) => (
+      <option key={String(o.id)} value={String(o.id)}>
+        {perYear(o.fee_bps)}% a year, {whole(pays(book, o))} in {inShares(o) ? 'shares' : 'coins'}
+      </option>
+    ))}
+  </select>
+);
+const Terms = ({ book, offer }: { book: Book; offer: Offer }) => (
+  <p className="lead">
+    The cover starts {span(TESTNET.rules.wait)} later, and a fall counts once it has lasted {span(TESTNET.rules.confirm)}. For real money those would
+    be 7 days and one day.{' '}
+    {inShares(offer)
+      ? `This backer can pay up to ${whole(pays(book, offer))} XLM, in shares of another vault, the reserve. You can turn them into XLM. Should the reserve fall by more than a fifth as well, you get less.`
+      : `This backer can pay up to ${whole(pays(book, offer))} XLM, in coins.`}
+  </p>
+);
+
+/** Coins in and covered, with one signature. */
 function Put({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work }) {
   const [amount, setAmount] = useState('1000');
+  const [days, setDays] = useState('30');
+  const [pick, setPick] = useState('');
+  const good = backers(book);
+  const offer = good.find((o) => String(o.id) === pick) ?? good[0];
+  const costs = offer ? feeFor(Number(amount) || 0, offer.fee_bps, (Number(days) || 0) * DAY) : 0;
   return (
     <form
       className="task"
       onSubmit={(e) => {
         e.preventDefault();
-        work.run('Putting in', () => deposit(wallet, practice, units(Number(amount))));
+        const bare = !offer || (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'bare';
+        const put = units(Number(amount));
+        if (bare) work.run('Putting in', () => deposit(wallet, practice, put));
+        else work.run('Covering all', () => enter(wallet, practice, offer.id, put, Number(days) * DAY));
       }}
     >
       <p className="sentence">
@@ -184,42 +233,67 @@ function Put({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work })
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
         />{' '}
-        XLM in the practice vault.
+        XLM in the practice vault
+        {offer && (
+          <>
+            , covered for <Blank label="Days" min="1" max="365" value={days} onChange={(e) => setDays(e.target.value)} /> days at{' '}
+            <Backer book={book} good={good} offer={offer} set={setPick} />
+          </>
+        )}
       </p>
-      <p className="lead">
-        One share is worth {book.price.toFixed(4)} XLM now. You have {coins(book.coins)} XLM and {coins(book.shares)} shares outside a cover.
+      {offer ? (
+        <p className="lead">
+          You sign once. The coins go in and the shares are covered, or nothing happens at all. The cover costs about {coins(costs)} XLM, taken from the
+          shares as time passes. You can leave whenever you like.
+        </p>
+      ) : (
+        <p className="lead">Nobody backs the practice vault right now, so there is no cover to be had. You can back it yourself: open “Back a vault”.</p>
+      )}
+      <p className="act">
+        <button className="btn" disabled={!!work.busy}>
+          {offer ? (work.busy === 'Covering all' ? 'Putting it in' : 'Put it in, covered') : work.busy === 'Putting in' ? work.busy : 'Put it in'}
+        </button>
       </p>
-      <button className="btn" disabled={!!work.busy}>
-        {work.busy === 'Putting in' ? work.busy : 'Put it in'}
-      </button>
-      {book.shares > 0 && (
-        <button
-          type="button"
-          className="link"
-          disabled={!!work.busy}
-          onClick={() => work.run('Taking out', async () => redeem(wallet, practice, await balance(practice, wallet.address)))}
-        >
-          Take all of it out
+      {offer && (
+        <button className="link" name="how" value="bare" disabled={!!work.busy}>
+          {work.busy === 'Putting in' ? work.busy : 'Put it in without a cover'}
         </button>
       )}
+      <p className="lead">
+        You have {coins(book.coins)} XLM. One share is worth {book.price.toFixed(4)} XLM now.
+      </p>
+      {offer && <Terms book={book} offer={offer} />}
     </form>
   );
 }
 
-function Buy({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work }) {
-  const good = book.offers
-    .filter((o) => o.vault === practice && o.free >= units(1) && Number(o.until) > book.at + DAY)
-    .filter((o) => !inShares(o) || book.bonds.get(o.bond)?.slipping === false)
-    .sort((a, b) => a.fee_bps - b.fee_bps || Number(inShares(a)) - Number(inShares(b)));
-  /** The most this offer can still pay, in coins. */
-  const pays = (o: Offer) => (inShares(o) ? (coinsOf(o.free) * (Number(book.bonds.get(o.bond)?.price ?? 0n) / 1e12)) / SPARE : coinsOf(o.free));
+/** Shares that are in the wallet already. */
+function Loose({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work }) {
+  const good = backers(book);
   const [pick, setPick] = useState('');
   const [amount, setAmount] = useState('');
   const [days, setDays] = useState('30');
   const offer = good.find((o) => String(o.id) === pick) ?? good[0];
-  const most = offer ? Math.min(book.shares, (pays(offer) / book.price) * 2) : 0;
+  const most = offer ? Math.min(book.shares, (pays(book, offer) / book.price) * 2) : 0;
   const shares = amount || String(Math.floor(most * 100) / 100);
-  if (!offer) return <p className="lead">Nobody backs the practice vault right now. You can do it yourself: open “Back a vault”.</p>;
+  const out = (
+    <button
+      type="button"
+      className="link"
+      disabled={!!work.busy}
+      onClick={() => work.run('Taking out', async () => redeem(wallet, practice, await balance(practice, wallet.address)))}
+    >
+      {work.busy === 'Taking out' ? 'Turning them into XLM' : 'Turn them back into XLM'}
+    </button>
+  );
+  if (!offer) {
+    return (
+      <div className="task">
+        <p className="lead">You have {coins(book.shares)} shares of the practice vault without a cover.</p>
+        {out}
+      </div>
+    );
+  }
   return (
     <form
       className="task"
@@ -231,26 +305,19 @@ function Buy({ book, wallet, work }: { book: Book; wallet: Wallet; work: Work })
       <p className="sentence">
         Cover <Blank label="Shares" min="1" max={most} step="any" value={shares} onChange={(e) => setAmount(e.target.value)} /> shares for{' '}
         <Blank label="Days" min="1" max="365" value={days} onChange={(e) => setDays(e.target.value)} /> days at{' '}
-        <select aria-label="Backer" value={String(offer.id)} onChange={(e) => setPick(e.target.value)}>
-          {good.map((o) => (
-            <option key={String(o.id)} value={String(o.id)}>
-              {perYear(o.fee_bps)}% a year, {whole(pays(o))} in {inShares(o) ? 'shares' : 'coins'}
-            </option>
-          ))}
-        </select>
+        <Backer book={book} good={good} offer={offer} set={setPick} />
       </p>
       <p className="lead">
-        The shares move into Ratchet and keep earning. You can take them back at any time. The cover starts {span(TESTNET.rules.wait)} after you buy
-        it, and a fall counts once it has lasted {span(TESTNET.rules.confirm)}. For real money those would be 7 days and one day.
+        You have {coins(book.shares)} shares without a cover. The ones you cover move into Ratchet and keep earning, and you can take them back at any
+        time.
       </p>
-      <p className="lead">
-        {inShares(offer)
-          ? `This backer can pay up to ${whole(pays(offer))} XLM, in shares of another vault, the reserve. You can turn them into XLM. Should the reserve fall by more than a fifth as well, you get less.`
-          : `This backer can pay up to ${whole(pays(offer))} XLM, in coins.`}
+      <p className="act">
+        <button className="btn" disabled={!!work.busy}>
+          {work.busy === 'Covering' ? work.busy : 'Cover them'}
+        </button>
       </p>
-      <button className="btn" disabled={!!work.busy}>
-        {work.busy === 'Covering' ? work.busy : 'Cover them'}
-      </button>
+      {out}
+      <Terms book={book} offer={offer} />
     </form>
   );
 }
@@ -347,7 +414,7 @@ export function Covers() {
               </ul>
             )}
             <Reserve shares={book.reserve} price={book.reservePrice} wallet={wallet} work={work} />
-            {book.shares >= 1 && <Buy book={book} wallet={wallet} work={work} />}
+            {book.shares >= 1 && <Loose book={book} wallet={wallet} work={work} />}
             <Rob book={book} wallet={wallet} work={work} />
             <Put book={book} wallet={wallet} work={work} />
           </>

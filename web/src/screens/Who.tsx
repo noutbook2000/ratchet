@@ -124,7 +124,7 @@ export function Who() {
             </button>
           </div>
           <p className="who-app">
-            Making a wallet or an app? Put “with a cover” beside “deposit”. It is <a href={INSIDE.calls}>one call</a>, and the saver signs it.
+            Making a wallet or an app? Put “with a cover” beside “deposit”. It is <a href={INSIDE.wallets}>one call</a> and one signature.
           </p>
         </div>
       </Shaft>

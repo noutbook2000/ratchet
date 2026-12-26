@@ -1,20 +1,25 @@
 // Copies what Ratchet's test needs of one real vault from mainnet to a local file. Read-only: it only
 // simulates calls, to learn which ledger entries they touch, and then reads those entries.
 //   node scripts/mainnet-copy.mjs <folder with @stellar/stellar-sdk> <vault> <out file>
+// RPC=<url> asks another server.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 
 const [sdkDir, vault, outFile] = process.argv.slice(2);
 const S = createRequire(`${sdkDir}/package.json`)('@stellar/stellar-sdk');
 const { rpc, xdr, Address, Contract, TransactionBuilder, Account, Keypair, scValToNative, nativeToScVal } = S;
-const server = new rpc.Server('https://mainnet.sorobanrpc.com');
+const server = new rpc.Server(process.env.RPC ?? 'https://mainnet.sorobanrpc.com');
 const NET = 'Public Global Stellar Network ; September 2015';
 const adr = (a) => new Address(a).toScVal();
 const i128 = (v) => nativeToScVal(BigInt(v), { type: 'i128' });
 const keys = new Set();
 const get = (o, n) => (typeof o?.[n] === 'function' ? o[n]() : o?.[n]);
 
+/** Public servers turn away whoever asks too fast. */
+const rest = () => new Promise((r) => setTimeout(r, 400));
+
 async function call(contract, fn, ...args) {
+  await rest();
   const tx = new TransactionBuilder(new Account(Keypair.random().publicKey(), '0'), { fee: '100', networkPassphrase: NET })
     .addOperation(new Contract(contract).call(fn, ...args))
     .setTimeout(30)
@@ -35,12 +40,15 @@ const wallets = await call(vault, 'get_subaccounts');
 const { oldestLedger, latestLedger } = await server.getHealth();
 const enough = 10_000n * 10n ** BigInt(await call(vault, 'decimals'));
 let holder;
+const asked = new Set([vault]);
 for (let from = latestLedger - 9_000; !holder && from > oldestLedger; from -= 9_000) {
+  await rest();
   const { events } = await server.getEvents({ startLedger: from, endLedger: from + 9_000, filters: [{ type: 'contract', contractIds: [vault] }], limit: 500 });
   for (const e of events) {
     for (const t of e.topic) {
       const who = scValToNative(t);
-      if (holder || typeof who !== 'string' || !/^[GC][A-Z2-7]{55}$/.test(who) || who === vault) continue;
+      if (holder || typeof who !== 'string' || !/^[GC][A-Z2-7]{55}$/.test(who) || asked.has(who)) continue;
+      asked.add(who);
       const has = await call(vault, 'balance', adr(who)).catch(() => 0n);
       if (has > enough) holder = [who, has];
     }
@@ -51,6 +59,10 @@ await call(vault, 'transfer', adr(holder[0]), adr(vault), i128(1));
 // Turning shares into coins touches entries of its own. Not every vault has coins at hand for it.
 const [shares, self] = [i128(enough / 10_000n), adr(holder[0])];
 await call(vault, 'redeem', shares, self, self, self).catch((e) => console.log('no redeeming:', e.message.slice(0, 80)));
+
+// Coins going in for a fixed number of shares. The vault pays itself here: only what it touches counts.
+await call(vault, 'preview_mint', shares);
+await call(vault, 'mint', shares, self, adr(vault), adr(vault));
 
 // The wallet with the most of the vault's money: the operator can book a loss there.
 let biggest = [null, 0n];

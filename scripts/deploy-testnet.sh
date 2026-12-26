@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Puts Ratchet on Stellar testnet with short waits, so that a visitor can see a whole robbery in a
-# minute, and writes deployments/testnet.json. Also puts up a practice vault with two offers behind it: one
-# in coins, one in shares of a second vault, the reserve, which goes on earning.
-# Ratchet has no admin and no upgrade function: a fix ships as a new contract.
+# minute, and writes deployments/testnet.json. With it go the landing, through which a saver steps in and out with
+# one signature, and a practice vault with two offers behind it: one in coins, one in shares of a second vault,
+# the reserve, which goes on earning. Nothing here has an admin or an upgrade function: a fix ships as a new contract.
 #
 # Usage: scripts/deploy-testnet.sh <stellar-cli identity with 8,000 testnet XLM>
 set -euo pipefail
@@ -31,25 +31,27 @@ RESERVE=$(vault)
 PRACTICE=$(vault)
 RATCHET=$(stellar contract deploy --network $NET --source-account "$FROM" --wasm $WASM/ratchet.wasm -- \
   --rules "{$WAITS,\"bonds\":[\"$RESERVE\"]}")
-call "$RESERVE" -- deposit --from "$FROM" --assets $SHARES
+LANDING=$(stellar contract deploy --network $NET --source-account "$FROM" --wasm $WASM/landing.wasm -- --ratchet "$RATCHET")
+call "$RESERVE" -- deposit --assets $SHARES --receiver "$FROM" --from "$FROM" --operator "$FROM"
 call "$COIN" -- transfer --from "$FROM" --to "$RESERVE" --amount $EARNED
 call "$RATCHET" -- offer --backer "$FROM" --vault "$PRACTICE" --amount $BEHIND --fee_bps $FEE_BPS --until "$UNTIL"
 call "$RATCHET" -- pledge --backer "$FROM" --vault "$PRACTICE" --bond "$RESERVE" --shares $SHARES --fee_bps $FEE_BPS --until "$UNTIL"
 
-python3 - deployments/testnet.json "$RATCHET" "$PRACTICE" "$RESERVE" "$VAULT_CODE" "$COIN" "{$WAITS}" "$(sha ratchet)" <<'PY'
+python3 - deployments/testnet.json "$RATCHET" "$LANDING" "$PRACTICE" "$RESERVE" "$VAULT_CODE" "$COIN" "{$WAITS}" "$(sha ratchet)" "$(sha landing)" <<'PY'
 import datetime, json, sys
-path, ratchet, practice, reserve, vault_code, coin, rules, sha = sys.argv[1:]
+path, ratchet, landing, practice, reserve, vault_code, coin, rules, sha, landing_sha = sys.argv[1:]
 with open(path, "w") as f:
     json.dump({
         "network": "testnet",
         "deployedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "ratchet": ratchet,
+        "landing": landing,
         "practice": practice,
         "reserve": reserve,
         "vaultCode": vault_code,
         "coin": coin,
         "rules": json.loads(rules),
-        "wasm": {"ratchet": sha},
+        "wasm": {"ratchet": sha, "landing": landing_sha},
     }, f, indent=2)
     f.write("\n")
 PY

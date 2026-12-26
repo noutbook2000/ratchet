@@ -4,32 +4,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Cover, Watch } from '../src/lib/ratchet';
-import { shareNow, owed, stateOf, type Bond } from '../src/lib/state';
+import { shareNow, sharesLeft, owed, stateOf, type Bond } from '../src/lib/state';
 import { stale } from '../keeper/round';
 import cases from './cases.json';
 
 const DAY = 86_400;
 const RULES = { wait: 7 * DAY, confirm: DAY, tail: 30 * DAY };
-type Case = { now: number; fee: number; c: string[]; w: (string | boolean)[]; b: string[] | null; paid: string };
+/** What was known before `settle` and what it paid, or before `close` and the shares that came back. */
+type Case = { now: number; fee: number; c: string[]; w: (string | boolean)[]; b: string[] | null; paid?: string; left?: string };
 const read = (k: Case) => {
-  const [shares, start, end, floor, limit, fee_from] = k.c.map(BigInt);
+  const [shares, start, end, floor, limit, fee_from, paid] = k.c.map(BigInt);
   const [bond, rate, says] = (k.b ?? ['0', '0', '0']).map(BigInt);
   const [price, began, confirmed, trying_since, trying] = k.w.slice(0, 5).map((x) => BigInt(x as string));
   return {
-    c: { shares, start, end, floor, limit, fee_from, bond, rate, bought: 0n } as Cover,
+    c: { shares, start, end, floor, limit, fee_from, paid, bond, rate, bought: 0n } as Cover,
     w: { price, began, confirmed, trying_since, trying, slipping: k.w[5] } as Watch,
     b: k.b && { price: says, slipping: false },
   };
 };
 
 test('the page and the contract agree to the last unit', () => {
-  const list = cases as Case[];
+  const list = (cases as Case[]).filter((k) => k.paid !== undefined);
   const paid = list.filter((k) => k.paid !== '0');
   const short = paid.filter((k) => k.b && BigInt(k.b[2]) < BigInt(k.b[1]));
   assert.ok(list.length > 300 && paid.length > 40 && short.length > 10, 'too few cases to mean anything');
   for (const k of list) {
     const { c, w, b } = read(k);
-    assert.equal(owed(c, w, k.now, RULES, k.fee, b), BigInt(k.paid), JSON.stringify(k));
+    assert.equal(owed(c, w, k.now, RULES, k.fee, b), BigInt(k.paid!), JSON.stringify(k));
+  }
+});
+
+test('the page knows to the last unit how many shares come back', () => {
+  const list = (cases as Case[]).filter((k) => k.left !== undefined);
+  const some = (f: (k: Case) => boolean) => list.filter(f).length;
+  assert.ok(some((k) => k.c[1] === '0') > 20 && some((k) => k.c[6] !== '0') > 20, 'too few cases to mean anything');
+  assert.ok(some((k) => k.c[6] !== '0' && BigInt(k.w[0] as string) > BigInt(k.c[3])) > 5, 'no recoveries after a payment');
+  for (const k of list) {
+    const { c, w } = read(k);
+    assert.equal(sharesLeft(c, w.price, k.now, k.fee), BigInt(k.left!), JSON.stringify(k));
   }
 });
 
@@ -42,6 +54,7 @@ const cover = (over: Partial<Cover> = {}) =>
     bought: BigInt(T - 7 * DAY),
     floor: 990_000_000_000n,
     limit: 5_000_000_000n,
+    paid: 0n,
     fee_from: BigInt(T),
     ...over,
   }) as Cover;

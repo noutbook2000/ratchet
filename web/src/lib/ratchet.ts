@@ -4,7 +4,7 @@ import type { xdr } from '@stellar/stellar-sdk';
 import { create, ContractError, invoke, sv, type Signer } from './soroban';
 import { TESTNET, testnet } from './config';
 import { assertExactly, assertSigned, type Call } from './guard';
-import { shareNow, type Bond } from './state';
+import { feeOf, shareNow, sharesLeft, type Bond } from './state';
 
 // What the contract keeps. Names and types follow contracts/ratchet/src/lib.rs.
 export type Offer = {
@@ -62,6 +62,10 @@ const SAID: Record<number, string> = {
   9: 'This cover has already started.',
   10: 'This cover is still running.',
   11: 'Shares of that vault can’t stand behind this one.',
+  // From contracts/landing.
+  21: 'This offer stands behind another vault.',
+  22: 'The vault’s number went up while you were signing. Nothing was taken. Press again.',
+  23: 'The vault’s number fell while you were signing. Nothing was taken out. Look at it again.',
 };
 /** A plain sentence for anything that went wrong. */
 export function explain(e: unknown): string {
@@ -106,14 +110,25 @@ const ratchet = () => {
   if (!TESTNET.ratchet) throw new Error('Ratchet is not on testnet yet.');
   return TESTNET.ratchet;
 };
+const landing = () => {
+  if (!TESTNET.landing) throw new Error('This is not on testnet yet.');
+  return TESTNET.landing;
+};
 const idOf = (sent: { result: unknown }) => BigInt(sent.result as bigint);
 
 // ───────────── the demo vault ─────────────
 
 export const newVault = (signer: Signer) => create(testnet, signer, TESTNET.vaultCode!, [sv.addr(TESTNET.coin)]);
 export const deposit = (signer: Signer, vault: string, coins: bigint) =>
-  send(signer, vault, 'deposit', [who(signer.address), amount(coins)], [moves(TESTNET.coin, signer.address, vault, coins)]);
-export const redeem = (signer: Signer, vault: string, shares: bigint) => send(signer, vault, 'redeem', [who(signer.address), amount(shares)], []);
+  send(
+    signer,
+    vault,
+    'deposit',
+    [amount(coins), who(signer.address), who(signer.address), who(signer.address)],
+    [moves(TESTNET.coin, signer.address, vault, coins)],
+  );
+export const redeem = (signer: Signer, vault: string, shares: bigint) =>
+  send(signer, vault, 'redeem', [amount(shares), who(signer.address), who(signer.address), who(signer.address)], []);
 /** The hole the demo vault has on purpose. */
 export const rob = (signer: Signer, vault: string, bps: number) => send(signer, vault, 'rob', [who(signer.address), short(bps)], []);
 
@@ -163,7 +178,55 @@ export async function buyCover(signer: Signer, offer: bigint, vault: string, sha
   );
   return { hash: sent.hash, id: idOf(sent) };
 }
-export const closeCover = (signer: Signer, cover: bigint) => send(signer, ratchet(), 'close', [long(cover)], []);
+/** Coins into a vault and the shares covered, with one signature. Both happen or neither does. */
+export async function enter(signer: Signer, vault: string, offer: bigint, coins: bigint, term: number) {
+  const shares = await testnet.read<bigint>(landing(), 'quote', [sv.addr(vault), sv.i128(coins)]);
+  const buy: Call = {
+    contract: ratchet(),
+    fn: 'buy',
+    args: [signer.address, offer, shares, BigInt(term)],
+    inner: [moves(vault, signer.address, ratchet(), shares)],
+  };
+  const sent = await send(
+    signer,
+    landing(),
+    'enter',
+    [who(signer.address), who(vault), long(offer), amount(coins), amount(shares), long(term)],
+    [moves(TESTNET.coin, signer.address, landing(), coins), buy],
+  );
+  return { hash: sent.hash, id: idOf(sent) };
+}
+/**
+ * A cover to be closed. In its first seconds the fee is still nothing, so the dry run never touches the backer's
+ * account, and when the request arrives there is a fee and no leave to pay it: the network refuses. So wait for the fee.
+ */
+async function toClose(id: bigint, feeBps: number) {
+  const cover = await getCover(id);
+  if (!cover) throw new Error(SAID[4]);
+  const fee = (from: number) => feeOf(cover, Date.now() / 1000 + from, feeBps);
+  while (fee(-7) === 0n && fee(30) > 0n) await new Promise((r) => setTimeout(r, 1_000));
+  return cover;
+}
+/** The fee grows by the second. This is how long a visitor may take to sign. */
+const TO_SIGN = 600;
+/** Ends a cover and turns its shares into coins, with one signature. */
+export async function leave(signer: Signer, id: bigint, feeBps: number) {
+  const cover = await toClose(id, feeBps);
+  const vault = cover.vault;
+  const price = await testnet.read<bigint>(vault, 'convert_to_assets', [sv.i128(PRICE_UNIT)]);
+  const shares = sharesLeft(cover, price, Math.floor(Date.now() / 1000) + TO_SIGN, feeBps);
+  const least = ((await worth(vault, shares)) * 9_999n) / 10_000n;
+  const inner: Call[] = [
+    { contract: ratchet(), fn: 'close', args: [id] },
+    { contract: vault, fn: 'redeem', args: [shares, signer.address, signer.address, signer.address] },
+  ];
+  const sent = await send(signer, landing(), 'leave', [who(signer.address), who(vault), long(id), amount(shares), amount(least)], inner);
+  return { hash: sent.hash, coins: idOf(sent) };
+}
+export async function closeCover(signer: Signer, id: bigint, feeBps: number) {
+  await toClose(id, feeBps);
+  return send(signer, ratchet(), 'close', [long(id)], []);
+}
 
 // ───────────── anyone: nothing here needs the saver's or the backer's approval ─────────────
 

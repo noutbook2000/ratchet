@@ -25,7 +25,7 @@ jobs:
         with:
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
-      - name: tests (ratchet, demo-vault)
+      - name: tests (ratchet, landing, demo-vault)
         run: cargo test --workspace
       # soroban-sdk 30 only builds wasm through the Stellar CLI, which shakes the contract spec
       - uses: stellar/stellar-cli@v30.0.1

@@ -1,7 +1,7 @@
 # Threat model
 
 What could go wrong with Ratchet, what stops it, what is left over, and where it is tested. This covers the
-contract in [`contracts/ratchet`](../contracts/ratchet/src/lib.rs) and the site, on testnet. Nothing here has been
+contract in [`contracts/ratchet`](../contracts/ratchet/src/lib.rs), the [landing](../contracts/landing/src/lib.rs) and the site, on testnet. Nothing here has been
 audited, and nothing here has held real money.
 
 ## What Ratchet holds and who may touch it
@@ -61,12 +61,19 @@ A backer names the vault, so a fake vault hurts only the backer who chose it. Ea
 | **The saver can't receive the coin,** for lack of a trustline | The payment is written down and waits for `collect` | None known | `a_payment_nobody_can_receive_waits_and_holds_nothing_up` |
 | **Nobody presses** | `report`, `settle`, `start` and `release` are open to anyone, and [the bot](../web/keeper) calls them | A fall counts from the first `report`. If nobody shows it before the cover ends, it is not paid | `only_a_cover_that_ran_out_can_be_released_by_others` |
 | **A coin that lies about transfers,** or keeps a part of each | Nothing. The backer chooses the vault and with it the coin | Offers in such a coin can come up short, and they share the contract's balance of that coin | |
+| **Coins go in and the cover fails,** so they lie in the vault bare | Through the landing both happen in one transaction or neither does | Who deposits and covers in two steps has this gap | `when_the_cover_cannot_be_had_the_coins_stay_where_they_are` |
+| **The number moves between the signature and the ledger** | The saver signs fixed amounts: the shares they get and the most coins they give, or the least they take out | If the number rises by more than a ten-thousandth in between, nothing happens and they ask again | `a_number_that_rises_while_the_saver_reads_does_not_spoil_the_signature`, `who_would_get_less_than_they_asked_for_stays_covered` |
+| **A vault takes more from the landing than it said** | The landing approves one transfer of one amount. It holds nothing between two calls, and coins left there by mistake are never handed out as change | Coins sent straight to the landing's address are lost | `a_vault_can_take_what_it_said_and_not_a_unit_more`, `coins_that_lie_here_by_mistake_are_nobodys_change` |
+| **Somebody steps in or out for another** | Both need the saver's signature, and Ratchet asks for it again | None known | `nobody_can_step_in_or_out_for_somebody_else` |
+| **Leaving during a fall that is not confirmed yet** gives up the payment | The page offers only the shares then, and says "without the payment" | Another app may not say so | |
 | **The site or the wallet asks for something else** | The site reads the request before the wallet sees it, and again when it comes back: one call, these amounts, these addresses, a small network fee | A site other than this one may skip the check. Read what your wallet shows | `guard.test.ts` |
 
 ## Found on testnet
 
 - **Two offers or two covers in the same ledger** want the same number, and the second transaction fails. Nothing moves and only the
   network fee is spent. The site says so, and tries again by itself for its test wallet.
+- **In and out again within seconds.** The backer's fee was nothing when the request was built and a few units when it arrived, so the
+  network refused it. Nothing moved. The site now waits until there is a fee before it asks for a signature.
 - **The bot and a visitor press at the same time.** The second one finds the work done. No step pays or starts twice.
 
 ## Checked against itself
@@ -78,8 +85,11 @@ The line stays, with a comment, because it says what is meant.
 When shares as a bond came, 25 more were planted in that part: a missing spare, a price taken from the wrong moment, a check of the list
 left out. All 25 were caught.
 
-What the page says a cover is owed is computed in the browser. A test holds that arithmetic against 470 cases written down by
-the contract's own random run.
+In the landing it was 20: a missing signature, change that isn't given back, an approval for more than the shares cost. 19 were caught. The last
+one refused a saver who gives exactly what the shares cost, and `who_gives_exactly_what_the_shares_cost_gets_no_change` was written for it.
+
+What the page says a cover is owed, and how many shares come back when it ends, is computed in the browser. Tests hold that arithmetic
+against 623 cases written down by the contract's own random run.
 
 ## Not done
 

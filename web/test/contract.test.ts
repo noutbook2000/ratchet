@@ -23,9 +23,9 @@ function calls(source: string) {
   };
   const found: [where: string, fn: string, args: string[]][] = [];
   const list = (s: string) => [...s.matchAll(/(?:sv\.)?(\w+)\([^()]*(?:\([^()]*\))?[^()]*\)/g)].map((m) => kinds[m[1]]);
-  for (const m of source.matchAll(/send\(\s*signer,\s*(ratchet\(\)|vault),\s*'(\w+)',\s*\[([\s\S]*?)\],?\s*(?:\[|\)|,)/g))
+  for (const m of source.matchAll(/send\(\s*signer,\s*(ratchet\(\)|landing\(\)|vault),\s*'(\w+)',\s*\[([\s\S]*?)\],?\s*(?:\[|\)|,)/g))
     found.push([m[1], m[2], list(m[3])]);
-  for (const m of source.matchAll(/read<[^']*>\((?:(vault|token), )?'(\w+)'(?:, \[(.*?)\])?\)/g))
+  for (const m of source.matchAll(/read<[^']*>\((?:(vault|token|landing\(\)), )?'(\w+)'(?:, \[(.*?)\])?\)/g))
     found.push([m[1] ?? 'ratchet()', m[2], list(m[3] ?? '')]);
   return found;
 }
@@ -33,12 +33,14 @@ function calls(source: string) {
 test('every call the site makes is one the contract takes', { skip }, () => {
   const specs = {
     'ratchet()': contract.Spec.fromWasm(readFileSync(built('ratchet'))),
+    'landing()': contract.Spec.fromWasm(readFileSync(built('landing'))),
     vault: contract.Spec.fromWasm(readFileSync(built('demo_vault'))),
   };
   const found = calls(readFileSync('src/lib/ratchet.ts', 'utf8'));
-  assert.ok(found.length >= 18, `only ${found.length} calls found`);
+  assert.ok(found.length >= 23, `only ${found.length} calls found`);
+  assert.equal(found.filter(([where]) => where === 'landing()').length, 3);
   for (const [where, fn, args] of found) {
-    const spec = where === 'ratchet()' ? specs['ratchet()'] : specs.vault;
+    const spec = where in specs ? specs[where as keyof typeof specs] : specs.vault;
     const takes = spec
       .getFunc(fn)
       .inputs.map((i) => String((i.type as unknown as { type?: string; switch?: unknown }).type ?? JSON.stringify(i.type)));

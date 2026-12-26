@@ -1,7 +1,7 @@
 #![no_std]
 //! A small share vault for the Ratchet demo and its tests. It answers the calls the large vaults on
-//! Stellar answer (`convert_to_assets`, `query_asset`, a transferable share), and it has a hole left
-//! open on purpose: anyone can `rob` it. Testnet only.
+//! Stellar answer, the ones of SEP-56 that Ratchet and the site use, and it has a hole left open on
+//! purpose: anyone can `rob` it. Testnet only.
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token::TokenClient,
     Address, Env, MuxedAddress, String,
@@ -51,21 +51,22 @@ impl DemoVault {
 
     // ───────────── the vault ─────────────
 
-    pub fn deposit(e: Env, from: Address, assets: i128) -> i128 {
-        from.require_auth();
+    pub fn deposit(e: Env, assets: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         let shares = Self::convert_to_shares(e.clone(), assets);
-        if assets <= 0 || shares <= 0 {
-            panic_with_error!(&e, Error::BadAmount);
-        }
-        coin(&e).transfer(&from, e.current_contract_address(), &assets);
-        set(&e, &from, Self::balance(e.clone(), from.clone()) + shares);
-        e.storage().instance().set(&Key::Supply, &(Self::total_supply(e.clone()) + shares));
+        put_in(&e, assets, shares, &receiver, &from, &operator);
         shares
     }
 
-    pub fn redeem(e: Env, from: Address, shares: i128) -> i128 {
-        from.require_auth();
-        let had = Self::balance(e.clone(), from.clone());
+    /// As many shares as asked for. Returns what they cost.
+    pub fn mint(e: Env, shares: i128, receiver: Address, from: Address, operator: Address) -> i128 {
+        let assets = Self::preview_mint(e.clone(), shares);
+        put_in(&e, assets, shares, &receiver, &from, &operator);
+        assets
+    }
+
+    pub fn redeem(e: Env, shares: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
+        signed(&owner, &operator);
+        let had = Self::balance(e.clone(), owner.clone());
         if shares <= 0 {
             panic_with_error!(&e, Error::BadAmount);
         }
@@ -73,9 +74,9 @@ impl DemoVault {
             panic_with_error!(&e, Error::NotEnough);
         }
         let assets = Self::convert_to_assets(e.clone(), shares);
-        set(&e, &from, had - shares);
+        set(&e, &owner, had - shares);
         e.storage().instance().set(&Key::Supply, &(Self::total_supply(e.clone()) - shares));
-        coin(&e).transfer(&e.current_contract_address(), &from, &assets);
+        coin(&e).transfer(&e.current_contract_address(), &receiver, &assets);
         assets
     }
 
@@ -116,6 +117,16 @@ impl DemoVault {
         }
     }
 
+    /// What this many shares cost, rounded up.
+    pub fn preview_mint(e: Env, shares: i128) -> i128 {
+        let (supply, total) = (Self::total_supply(e.clone()), Self::total_assets(e));
+        if supply == 0 || total == 0 {
+            shares
+        } else {
+            (shares * total + supply - 1) / supply
+        }
+    }
+
     // ───────────── the share, as a token ─────────────
 
     pub fn balance(e: Env, id: Address) -> i128 {
@@ -146,6 +157,22 @@ impl DemoVault {
     }
 }
 
+fn put_in(e: &Env, assets: i128, shares: i128, receiver: &Address, from: &Address, operator: &Address) {
+    signed(from, operator);
+    if assets <= 0 || shares <= 0 {
+        panic_with_error!(e, Error::BadAmount);
+    }
+    coin(e).transfer(from, e.current_contract_address(), &assets);
+    set(e, receiver, DemoVault::balance(e.clone(), receiver.clone()) + shares);
+    e.storage().instance().set(&Key::Supply, &(DemoVault::total_supply(e.clone()) + shares));
+}
+/// Whoever's coins or shares they are has to sign. Somebody who acts for them signs as well.
+fn signed(whose: &Address, operator: &Address) {
+    whose.require_auth();
+    if operator != whose {
+        operator.require_auth();
+    }
+}
 fn coin(e: &Env) -> TokenClient<'_> {
     TokenClient::new(e, &e.storage().instance().get(&Key::Asset).unwrap())
 }

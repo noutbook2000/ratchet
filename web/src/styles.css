@@ -577,6 +577,11 @@ input[type='range']::-moz-range-thumb {
   font-size: clamp(2.6rem, 6vw, 6.4rem);
   line-height: 0.9;
 }
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.8rem;
+}
 /* A number and its unit stay on one line. */
 .whole {
   white-space: nowrap;

@@ -791,7 +791,7 @@ fn a_robbed_vault_two_savers_and_one_of_them_is_whole() {
     let (ann, bob, thief) = (Address::generate(&w.e), Address::generate(&w.e), Address::generate(&w.e));
     for who in [&ann, &bob] {
         StellarAssetClient::new(&w.e, &w.coin.address).mint(who, &(1_000 * COIN));
-        vault.deposit(who, &(1_000 * COIN));
+        vault.deposit(&(1_000 * COIN), who, who, who);
     }
     let o = w.r.offer(&w.backer, &vault.address, &(1_000 * COIN), &200, &(T0 + 400 * DAY));
     let c = w.r.buy(&bob, &o, &(1_000 * COIN), &(90 * DAY));
@@ -802,8 +802,8 @@ fn a_robbed_vault_two_savers_and_one_of_them_is_whole() {
     w.wait(DAY);
     assert_eq!(w.r.settle(&c), 500 * COIN);
     w.r.close(&c);
-    vault.redeem(&ann, &vault.balance(&ann));
-    vault.redeem(&bob, &vault.balance(&bob));
+    vault.redeem(&vault.balance(&ann), &ann, &ann, &ann);
+    vault.redeem(&vault.balance(&bob), &bob, &bob, &bob);
     assert_eq!(w.coins(&ann), 4_756_000_000);
     assert!((w.coins(&bob) - 9_756_000_000).abs() < COIN, "{}", w.coins(&bob));
 }
@@ -841,14 +841,14 @@ fn balanced(w: &World) {
     assert_eq!(w.vault.balance(&w.r.address), shares);
 }
 
-/// What is known just before `settle`, for the site's own arithmetic to be held against. Nothing when the
+/// What is known just before `settle` or `close`, for the site's own arithmetic to be held against. Nothing when the
 /// vault has moved since it was last seen, or can't hand its shares over.
-fn case(w: &World, cover: u64) -> Option<std::string::String> {
+fn case(w: &World, cover: u64, waiting_too: bool) -> Option<std::string::String> {
     let c = w.r.try_get_cover(&cover).ok()?.ok()?;
     let v = w.r.watching(&w.vault.address)?;
     let frozen = w.e.as_contract(&w.vault.address, || w.e.storage().instance().get(&V::Frozen).unwrap_or(false));
     let o = w.r.get_offer(&c.offer);
-    if c.start == 0 || frozen || v.price != w.vault.convert_to_assets(&UNIT) {
+    if (c.start == 0 && !waiting_too) || frozen || v.price != w.vault.convert_to_assets(&UNIT) {
         return None;
     }
     // What the bond says now, or said last when it is silent.
@@ -856,10 +856,10 @@ fn case(w: &World, cover: u64) -> Option<std::string::String> {
     let says = says.unwrap_or_else(|| w.r.watching(&w.reserve.address).unwrap().price);
     let bond = if o.bond == o.asset { "null".into() } else { std::format!("[\"{}\",\"{}\",\"{says}\"]", c.bond, c.rate) };
     Some(std::format!(
-        "\"now\":{},\"fee\":{},\"c\":[{:?},{:?},{:?},{:?},{:?},{:?}],\"w\":[{:?},{:?},{:?},{:?},{:?},{}],\"b\":{bond}",
+        "\"now\":{},\"fee\":{},\"c\":[{:?},{:?},{:?},{:?},{:?},{:?},{:?}],\"w\":[{:?},{:?},{:?},{:?},{:?},{}],\"b\":{bond}",
         w.e.ledger().timestamp(), o.fee_bps,
         std::format!("{}", c.shares), std::format!("{}", c.start), std::format!("{}", c.end),
-        std::format!("{}", c.floor), std::format!("{}", c.limit), std::format!("{}", c.fee_from),
+        std::format!("{}", c.floor), std::format!("{}", c.limit), std::format!("{}", c.fee_from), std::format!("{}", c.paid),
         std::format!("{}", v.price), std::format!("{}", v.began), std::format!("{}", v.confirmed),
         std::format!("{}", v.trying_since), std::format!("{}", v.trying), v.slipping,
     ))
@@ -918,7 +918,7 @@ fn whatever_happens_nothing_is_lost_or_made() {
                 6 => (1..=covers).for_each(|c| {
                     let had = w.coins(&w.saver);
                     let due = w.r.due(&w.saver, &w.coin.address);
-                    let before = case(&w, c);
+                    let before = case(&w, c, false);
                     let in_hand = || w.reserve.balance(&w.saver) + w.r.due(&w.saver, &w.reserve.address);
                     let (had_shares, was) = (in_hand(), w.r.try_get_cover(&c));
                     let by_shares = was.as_ref().is_ok_and(|c| {
@@ -940,7 +940,12 @@ fn whatever_happens_nothing_is_lost_or_made() {
                         paid += (p > 0) as u64;
                     }
                 }),
-                7 => drop(w.r.try_close(&c)),
+                7 => {
+                    let (before, had) = (case(&w, c, true), w.vault.balance(&w.saver));
+                    if let (Some(b), Ok(Ok(()))) = (before, w.r.try_close(&c)) {
+                        cases.push(std::format!("{{{b},\"left\":\"{}\"}}", w.vault.balance(&w.saver) - had));
+                    }
+                }
                 8 => drop(w.r.try_release(&c)),
                 9 => drop(w.r.try_take_back(&o, &(dice(1_500) as i128 * COIN))),
                 10 => w.confirm(),

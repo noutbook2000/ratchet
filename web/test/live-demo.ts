@@ -10,10 +10,12 @@ import {
   buyCover,
   closeCover,
   deposit,
+  enter,
   everything,
   getCover,
   getOffer,
   gift,
+  leave,
   makeOffer,
   pledge,
   redeem,
@@ -34,8 +36,11 @@ const pause = (seconds: number) => new Promise((r) => setTimeout(r, seconds * 10
 const mine = async (owner: string) => (await everything()).covers.find((c) => c.owner === owner)!;
 
 // The code on the ledger is the code that was built here.
-const code = await testnet.server.getContractWasmByContractId(TESTNET.ratchet!);
-assert.equal(createHash('sha256').update(code).digest('hex'), (deployment as { wasm?: { ratchet: string } }).wasm?.ratchet);
+const built = deployment.wasm as Record<string, string>;
+for (const name of ['ratchet', 'landing'] as const) {
+  const code = await testnet.server.getContractWasmByContractId(TESTNET[name]!);
+  assert.equal(createHash('sha256').update(code).digest('hex'), built[name], name);
+}
 
 /** What the visitor sees. */
 async function visitor() {
@@ -52,7 +57,7 @@ async function visitor() {
 
   // The saver takes the shares back, the backer what is left. Nothing stays behind.
   const cover = await mine(run.covered.address);
-  told('Shares taken back', (await closeCover(run.covered, cover.id)).hash);
+  told('Shares taken back', (await closeCover(run.covered, cover.id, 200)).hash);
   assert.equal(await getCover(cover.id), null);
   near(coinsOf(await balance(run.vault, run.covered.address)), DEPOSIT, 0.001);
   const offer = await getOffer(cover.offer);
@@ -105,12 +110,40 @@ async function byShares() {
   const purse = await balance(TESTNET.coin, run.covered.address);
   told('Shares into coins', (await redeem(run.covered, reserve, got)).hash);
   near(coinsOf((await balance(TESTNET.coin, run.covered.address)) - purse), DEPOSIT / 2, 2);
-  await closeCover(run.covered, id);
+  await closeCover(run.covered, id, 200);
   const offer = await getOffer(made.id);
   assert.deepEqual([offer.locked, offer.free], [0n, had - got]);
   told('Backer takes the rest', (await takeBack(run.backer, made.id, offer.free)).hash);
 }
 
+/** Coins in and covered with one signature, in a vault whose number is not one and goes on rising, and out with another. */
+async function oneSignature() {
+  const run = await DemoRun.start();
+  await run.fill(told);
+  await gift(run.thief, run.vault, units(74.3));
+  const made = await makeOffer(run.backer, run.vault, units(1_000), 200, Math.floor(Date.now() / 1000) + 90 * 86_400);
+  const [saver, purse] = [run.covered, () => balance(TESTNET.coin, run.covered.address)];
+  const before = await purse();
+  const { hash, id } = await enter(saver, run.vault, made.id, units(500), 30 * 86_400);
+  told('In, one signature', hash);
+  const cover = (await getCover(id))!;
+  assert.equal(cover.owner, saver.address);
+  near(coinsOf(await worth(run.vault, cover.shares)), 500, 0.1);
+  // The change came back, and the network took its fee.
+  near(coinsOf(before - (await purse())), 500, 1);
+  assert.equal(await balance(TESTNET.coin, TESTNET.landing!), 0n);
+  await gift(run.thief, run.vault, units(3));
+  const [had, inside] = [await purse(), await worth(run.vault, cover.shares)];
+  const out = await leave(saver, id, 200);
+  told('Out, one signature', out.hash);
+  near(coinsOf(out.coins), coinsOf(inside), 0.01);
+  near(coinsOf((await purse()) - had), coinsOf(inside), 1);
+  assert.equal(await getCover(id), null);
+  // In and straight out again, before there is any fee.
+  const quick = await enter(saver, run.vault, made.id, units(300), 30 * 86_400);
+  near(coinsOf((await leave(saver, quick.id, 200)).coins), 300, 0.1);
+}
+
 // All at once, as on a busy day: the bot looks after the others' covers too and may be first with every step.
-await Promise.all([visitor(), alone(), byShares()]);
+await Promise.all([visitor(), alone(), byShares(), oneSignature()]);
 console.log('all as expected');

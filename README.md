@@ -37,14 +37,15 @@ bad case above, 4,000 of the 5,000 are gone, so this is only for people who have
 **Somebody who already has a deposit** in another vault on the same coin can lock its shares instead of coins. They go on
 earning there, and the fee comes on top.
 
-**A wallet or an app** that offers vaults can put "with a cover" beside "deposit". Buying one is a single call that the
-saver signs, and the contract needs nobody's permission.
+**A wallet or an app** that offers vaults can put "with a cover" beside "deposit". The coins go in and the shares are covered
+in one call with one signature, and you need nobody's permission. **[For wallets](docs/for-wallets.md)** has the call, what the
+saver signs, and [a script that runs](examples/deposit-with-a-cover.mjs).
 
 These are the people we built it for, not customers we have. Ratchet runs on testnet with play money.
 
 ## A robbery that already happened
 
-These are from one run of the demo on testnet, on December 24, 2026. Two savers had 1,000 XLM each in the same vault.
+These are from one run of the demo on testnet, on December 24, 2026, with the same contract code as now. Two savers had 1,000 XLM each in the same vault.
 
 1. [A thief takes 1,048.80 of the 2,000 XLM](https://stellar.expert/explorer/testnet/tx/87ea4f2e9cd16b0b2c0589d40bf3eccb41689f4384a464f2be5835e1dc00c82a)
    through a hole left in our demo vault on purpose. Every share is worth 0.4756 now.
@@ -64,7 +65,7 @@ and were [turned into 500 XLM](https://stellar.expert/explorer/testnet/tx/5fd4c4
 
 1. **A backer** picks one vault, locks money behind it and names a yearly fee, say 2%. The money is coins, or shares of
    another vault that go on earning.
-2. **A saver** hands vault shares to Ratchet. They keep earning. Half of what they are worth is set aside from the
+2. **A saver** puts coins into the vault, covered, with one signature, or hands over shares they already have. The shares keep earning. Half of what they are worth is set aside from the
    backer's money. Nothing is paid upfront: the fee is taken from the shares as time passes.
 3. **The wait.** The cover starts 7 days later, and only if the number hasn't slipped. Otherwise people would
    buy one after the robbery and before the vault writes it down.
@@ -122,6 +123,27 @@ under it goes on, and sells no new covers for a vault more than a percent below 
 It works with any vault that has `convert_to_assets` and `query_asset` and whose shares can be transferred. There is no
 admin, no upgrade function, no vote and no price oracle.
 
+### One signature in, one out
+
+Putting coins in first and buying the cover second leaves a gap: if the second step fails, the coins are in and nothing covers them.
+A small second contract, the [landing](contracts/landing/src/lib.rs), closes it. It keeps nothing between two calls and has no
+admin, and covers work the same without it.
+
+| Function | What it does | Signature |
+| --- | --- | --- |
+| `quote(vault, coins)` | How many shares to ask for | none |
+| `enter(saver, vault, offer, coins, shares, term)` | Coins in and covered, or nothing at all. The change comes back | saver |
+| `leave(saver, vault, cover, shares, least)` | Ends the cover and turns the shares into coins | saver |
+
+On testnet, in a vault where a share was worth 1.0372 XLM: [500 XLM in, covered](https://stellar.expert/explorer/testnet/tx/fa32e577efe34040f2b27df32739b5411cd7f215ad4fabf99998c5a0e356495e),
+and [out again](https://stellar.expert/explorer/testnet/tx/6ec9421c94e5576f83b52a54ec1e6550486eda26a3da1d118e066328e1a73c5f), with one signature each.
+
+<img src="docs/img/covers.jpg" width="70%" alt="Your covers: Put 1000 XLM in the practice vault, covered for 30 days at 2% a year. Under it one button: Put it in, covered">
+
+Every amount the saver signs is fixed. A vault's number moves from one ledger to the next, and a signature under "as many shares as it
+comes to" would be out of date when it arrives. This part needs a vault that also answers to `mint`, `preview_mint` and `redeem`, as
+[SEP-56](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0056.md) describes.
+
 ## Tried on five real vaults
 
 [`mainnet_copy.rs`](contracts/ratchet/tests/mainnet_copy.rs) takes a vault's own code and data from mainnet to
@@ -141,6 +163,10 @@ Buying a cover took 2.7 million instructions and a payment 2.9 million, of the 4
 One of them can stand behind another. On copies of both, shares of earnUSDC stood behind 10,000 of sentUSDC, and three quarters of the
 coins in sentUSDC were taken. The saver got shares worth 5,192.54 USDC, the most this cover could pay, and redeemed them in earnUSDC
 for 5,192.54 USDC. Buying that cover took 3.8 million instructions and the payment 4.7 million.
+
+Stepping in and out through the landing was tried on copies of sentUSDC, sentPYUSD, earnXLM and sentXLM: 10,000 coins went in covered,
+the coins in the vault were robbed, the cover paid, and the rest came out, with one signature each way. Entering took 6.6 million instructions
+at most and leaving 4.7 million.
 
 We have no connection to the teams behind these vaults, and nothing here says that they are about to lose money.
 
@@ -170,7 +196,7 @@ We have no connection to the teams behind these vaults, and nothing here says th
 | Home | mainnet, read-only | See the number of the robbed pool, live, and how a cover would have held |
 | Check a vault | mainnet, read-only | Pick one of five vaults or paste an address. Pull the car down to see what a fall would cost |
 | Demo | testnet | Two savers, one vault. Rob it, and watch one of them get paid. No wallet needed |
-| Your covers | testnet | Put coins in the practice vault, cover the shares, be paid, take them back |
+| Your covers | testnet | Put coins in the practice vault, covered, with one signature. Rob it, be paid, take it all out with another |
 | Back a vault | testnet | Lock coins, or shares that earn, behind a vault for a fee. See what a year would add to the pile. Take back what is free |
 
 On testnet the wait is 10 seconds instead of 7 days and a fall is confirmed in 10 seconds instead of a day, so
@@ -186,9 +212,10 @@ There is no server of ours, no account and no analytics.
 
 | Contract | Address |
 | --- | --- |
-| Ratchet | [`CAM4RNK42LP2SBTVWDEWF2HZGLUDX4RJMAZQ672ONL5U22UJ7QU4SFD5`](https://stellar.expert/explorer/testnet/contract/CAM4RNK42LP2SBTVWDEWF2HZGLUDX4RJMAZQ672ONL5U22UJ7QU4SFD5) |
-| Practice vault | [`CB3IU5TLVT6TNHDSUJDPITUSGT5A5G3EUWTIYSEBDQOLSIZA7I2JHCOG`](https://stellar.expert/explorer/testnet/contract/CB3IU5TLVT6TNHDSUJDPITUSGT5A5G3EUWTIYSEBDQOLSIZA7I2JHCOG) |
-| Reserve, whose shares may stand behind others | [`CDLU2WEHDSZHFAPTXG53RSEI7HNH2EXSHAJB5DOU2JN47G62ER4QF3Y6`](https://stellar.expert/explorer/testnet/contract/CDLU2WEHDSZHFAPTXG53RSEI7HNH2EXSHAJB5DOU2JN47G62ER4QF3Y6) |
+| Ratchet | [`CBCVXI46CQXNQ64I3EOKXM4QG2WSGRLPQYMWIUF2IQAOPXP6XXY2U5E6`](https://stellar.expert/explorer/testnet/contract/CBCVXI46CQXNQ64I3EOKXM4QG2WSGRLPQYMWIUF2IQAOPXP6XXY2U5E6) |
+| Landing | [`CAAL5AHY5QYDMB2KJSJCZQYEZ743IKBQUSTMU6XCRVQQ25WDSGVTXTQH`](https://stellar.expert/explorer/testnet/contract/CAAL5AHY5QYDMB2KJSJCZQYEZ743IKBQUSTMU6XCRVQQ25WDSGVTXTQH) |
+| Practice vault | [`CDNVK6CBE7NJFPBNLMAKSIBYFM7MQVO7TKMXLAKCIOF5E2ABMBAEOUJI`](https://stellar.expert/explorer/testnet/contract/CDNVK6CBE7NJFPBNLMAKSIBYFM7MQVO7TKMXLAKCIOF5E2ABMBAEOUJI) |
+| Reserve, whose shares may stand behind others | [`CBMAEBBQH7ZZ3Y6X2FUMVWSIEQPPXAQ6CJGZHDWQC6MF5QGLNTSOBXN5`](https://stellar.expert/explorer/testnet/contract/CBMAEBBQH7ZZ3Y6X2FUMVWSIEQPPXAQ6CJGZHDWQC6MF5QGLNTSOBXN5) |
 
 The practice vault, the reserve and the vault the demo puts up for each visitor all run
 [our own code](contracts/demo-vault), with a hole in it on purpose. Addresses and wasm hashes are in
@@ -213,8 +240,8 @@ npm run test:mainnet
 npm run test:demo
 ```
 
-`npm test` runs 38 tests with no network. One of them holds what the page says a cover is owed against what the
-contract paid in 470 cases from a random run, to the last unit. `test:mainnet` reads the real vaults and signs nothing.
+`npm test` runs 47 tests with no network. Two of them hold what the page says a cover is owed, and how many shares come back, against
+what the contract did in 623 cases from a random run, to the last unit. `test:mainnet` reads the real vaults and signs nothing.
 `test:demo` goes through the demo, the bot and a payment in shares live on testnet, all at once, with fresh wallets, about a minute and a half.
 
 The contracts, with Rust and [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30:
@@ -224,7 +251,7 @@ stellar contract build
 cargo test
 ```
 
-There are 49 tests, each named after what it proves. One plays random savers, backers, thieves and
+There are 61 tests, each named after what it proves. One plays random savers, backers, thieves and
 bad days against the contract and checks after every step that no coin and no share is lost or made. To give it more to do:
 
 ```bash
@@ -248,12 +275,14 @@ scripts/deploy-testnet.sh <identity>
 
 ```
 contracts/ratchet      the contract and its tests
+contracts/landing      coins in and covered with one signature, and out with one
 contracts/demo-vault   a small share vault with a hole in it, testnet only
 web                    the site (React, Vite) and its tests
 web/keeper             the bot
 scripts                testnet deploy, and the local copy of a mainnet vault
 deployments            testnet addresses and wasm hashes
-docs                   threat model
+docs                   threat model, and a page for wallets
+examples               a deposit with a cover in forty lines
 ```
 
 ## What would come next

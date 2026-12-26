@@ -6,7 +6,7 @@
 use ratchet::{RatchetClient, Rules, UNIT};
 use soroban_ledger_snapshot::LedgerSnapshot;
 use soroban_sdk::{
-    testutils::{Address as _, Ledger},
+    testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke},
     token::TokenClient,
     vec,
     xdr::{LedgerEntry, LedgerEntryData, LedgerEntryExt, LedgerKey, Limits, ReadXdr},
@@ -179,5 +179,87 @@ fn shares_of_one_real_vault_pay_for_the_fall_of_another() {
     println!(
         "number {first} to {}; paid {:.2} in the other vault's shares, {:.2} coins after redeeming; buying {buying} instructions, settling {settling}",
         price(&vault), paid as f64 / COIN as f64, coins as f64 / COIN as f64,
+    );
+}
+
+/// A saver with nothing but coins steps into a real vault covered, and out again, through the landing, with
+/// one signature each time. Only what the test names is approved, so a vault that asks for more would fail here.
+///   MAINNET_COPY=<file> RATCHET_WASM=<file> LANDING_WASM=<file> cargo test --test mainnet_copy coins_go -- --ignored --nocapture
+#[test]
+#[ignore = "needs a copy of mainnet entries"]
+fn coins_go_into_a_real_vault_covered_and_come_out_again() {
+    let (e, text) = copied(&["MAINNET_COPY"]);
+    let rows = rows_of(&text[0]);
+    let at = |kind: &str| Address::from_str(&e, rows.iter().find(|r| r[0] == kind).unwrap()[1]);
+    let (vault, asset) = (at("vault"), at("asset"));
+    let read = |f: &str| std::fs::read(std::env::var(f).unwrap()).unwrap();
+    let (share, coin) = (TokenClient::new(&e, &vault), TokenClient::new(&e, &asset));
+    let ask = |fn_name: &str, v: i128| -> i128 { e.invoke_contract(&vault, &Symbol::new(&e, fn_name), vec![&e, v.into_val(&e)]) };
+    let pass = |s: u64| e.ledger().set_timestamp(e.ledger().timestamp() + s);
+    let approve = |who: &Address, contract: &Address, fn_name: &str, args: soroban_sdk::Vec<Val>, sub_invokes: &[MockAuthInvoke]| {
+        e.mock_auths(&[MockAuth { address: who, invoke: &MockAuthInvoke { contract, fn_name, args, sub_invokes } }]);
+    };
+
+    let rules = Rules { wait: 7 * DAY, confirm: DAY, tail: 30 * DAY, bonds: vec![&e] };
+    let id = e.register(read("RATCHET_WASM").as_slice(), (rules,));
+    let landing = e.register(read("LANDING_WASM").as_slice(), (id.clone(),));
+    let r = RatchetClient::new(&e, &id);
+    let (backer, saver, thief) = (Address::generate(&e), Address::generate(&e), Address::generate(&e));
+    let coins = 10_000 * COIN;
+    for who in [&backer, &saver] {
+        coin.transfer(&vault, who, &coins);
+    }
+    let offer = r.offer(&backer, &vault, &coins, &200, &(e.ledger().timestamp() + 300 * DAY));
+
+    let quote = vec![&e, vault.into_val(&e), coins.into_val(&e)];
+    let shares: i128 = e.invoke_contract(&landing, &Symbol::new(&e, "quote"), quote);
+    let term = 90 * DAY;
+    let args: soroban_sdk::Vec<Val> = (&saver, &vault, offer, coins, shares, term).into_val(&e);
+    approve(&saver, &landing, "enter", args.clone(), &[
+        MockAuthInvoke { contract: &asset, fn_name: "transfer", args: (&saver, &landing, coins).into_val(&e), sub_invokes: &[] },
+        MockAuthInvoke {
+            contract: &id,
+            fn_name: "buy",
+            args: (&saver, offer, shares, term).into_val(&e),
+            sub_invokes: &[MockAuthInvoke { contract: &vault, fn_name: "transfer", args: (&saver, &id, shares).into_val(&e), sub_invokes: &[] }],
+        },
+    ]);
+    let cover: u64 = e.invoke_contract(&landing, &Symbol::new(&e, "enter"), args);
+    let entering = e.cost_estimate().resources().instructions;
+    let back = coin.balance(&saver);
+    assert_eq!(r.get_cover(&cover).shares, shares);
+    assert!(back >= 0 && back < coins / 5_000, "{back}");
+    assert_eq!((coin.balance(&landing), share.balance(&landing), share.balance(&saver)), (0, 0, 0));
+
+    pass(7 * DAY);
+    r.start(&cover);
+    // The coins that the vault holds itself are robbed. Where most of them are lent out, that is a small fall.
+    let first = ask("convert_to_assets", UNIT);
+    e.mock_all_auths();
+    coin.transfer(&vault, &thief, &(coin.balance(&vault) * 3 / 4));
+    r.report(&vault);
+    pass(DAY);
+    let paid = r.settle(&cover);
+
+    let had = coin.balance(&saver);
+    let c = r.get_cover(&cover);
+    // The fee since it was last taken, a minute ahead.
+    let fee = c.shares * 200 * (e.ledger().timestamp() + 60 - c.fee_from) as i128 / (10_000 * 365 * DAY as i128) + 1;
+    let out = c.shares - fee;
+    let least = ask("convert_to_assets", out);
+    let args: soroban_sdk::Vec<Val> = (&saver, &vault, cover, out, least).into_val(&e);
+    approve(&saver, &landing, "leave", args.clone(), &[
+        MockAuthInvoke { contract: &id, fn_name: "close", args: (cover,).into_val(&e), sub_invokes: &[] },
+        MockAuthInvoke { contract: &vault, fn_name: "redeem", args: (out, &saver, &saver, &saver).into_val(&e), sub_invokes: &[] },
+    ]);
+    let got: i128 = e.invoke_contract(&landing, &Symbol::new(&e, "leave"), args);
+    let leaving = e.cost_estimate().resources().instructions;
+    assert_eq!(coin.balance(&saver) - had, got);
+    assert!(got >= least);
+    assert!(share.balance(&saver) >= 0 && share.balance(&saver) < shares / 100_000);
+    let in_coins = |v: i128| v as f64 / COIN as f64;
+    println!(
+        "in 10,000.00, {:.2} came back; a share fell from {first} to {}; paid {:.2}, out {:.2}, together {:.2}; entering {entering} instructions, leaving {leaving}",
+        in_coins(back), ask("convert_to_assets", UNIT), in_coins(paid), in_coins(got), in_coins(back + paid + got),
     );
 }

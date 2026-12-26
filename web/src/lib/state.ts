@@ -27,6 +27,13 @@ const most = (a: bigint, b: bigint) => (a > b ? a : b);
 export const shareNow = (w: Watch, says: bigint | null): Bond =>
   says === null ? { price: w.price, slipping: true } : { price: says, slipping: says < (most(w.peak, says) * 9_900n) / 10_000n };
 
+/** The backer's fee, in shares, that has come up since it was last taken. */
+export function feeOf(c: Cover, now: number, feeBps: number): bigint {
+  const t = BigInt(Math.floor(now));
+  const until = c.start === 0n ? t : least(t, c.end);
+  return c.limit > 0n && until > c.fee_from ? (c.shares * BigInt(feeBps) * (until - c.fee_from)) / (10_000n * YEAR) : 0n;
+}
+
 /** What the contract would pay now if somebody called `settle` and the vault still said what it said last. */
 export function owed(c: Cover, w: Watch, now: number, rules: Rules, feeBps = 0, bond: Bond | null = null): bigint {
   if (c.start === 0n || c.limit === 0n || w.began < c.start || w.began >= c.end) return 0n;
@@ -34,11 +41,16 @@ export function owed(c: Cover, w: Watch, now: number, rules: Rules, feeBps = 0, 
   if (w.slipping && w.trying_since && now >= Number(w.trying_since) + rules.confirm) confirmed = least(confirmed, most(w.trying, w.price));
   const price = most(confirmed, w.price);
   if (price >= c.floor) return 0n;
-  const until = least(BigInt(Math.floor(now)), c.end);
-  const fee = until > c.fee_from ? (c.shares * BigInt(feeBps) * (until - c.fee_from)) / (10_000n * YEAR) : 0n;
-  const due = least(c.limit, ((c.shares - fee) * (c.floor - price)) / UNIT);
+  const due = least(c.limit, ((c.shares - feeOf(c, now, feeBps)) * (c.floor - price)) / UNIT);
   // Shares that have fallen since count for less. They never count for more than at the start.
   return bond ? least(due, (c.bond * least(bond.price, c.rate)) / UNIT) : due;
+}
+
+/** The shares that come back when a cover is closed at `now`: less the fee, and less what the backer is owed after a recovery. */
+export function sharesLeft(c: Cover, price: bigint, now: number, feeBps: number): bigint {
+  const left = c.shares - feeOf(c, now, feeBps);
+  if (c.paid === 0n || price <= c.floor) return left;
+  return left - (least((left * (price - c.floor)) / UNIT, c.paid) * UNIT) / price;
 }
 
 export function stateOf(

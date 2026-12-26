@@ -629,6 +629,16 @@ input[type='range']::-moz-range-thumb {
 .behind {
   width: 100%;
 }
+/* A wallet is being waited for: this stays in sight wherever the page is scrolled to */
+.asking {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 1.1em 2.4em 1.2em 1.2em;
+  background: var(--ink);
+  color: var(--paper);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.8em) 100%, 0 100%);
+}
 .wallet {
   display: flex;
   flex-wrap: wrap;

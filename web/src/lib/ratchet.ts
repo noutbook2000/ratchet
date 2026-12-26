@@ -137,6 +137,8 @@ export const gift = (signer: Signer, to: string, coins: bigint) =>
   send(signer, TESTNET.coin, 'transfer', [who(signer.address), who(to), amount(coins)], []);
 
 export const balance = (token: string, address: string) => testnet.read<bigint>(token, 'balance', [sv.addr(address)]);
+/** All the coins a vault holds. */
+export const inside = (vault: string) => testnet.read<bigint>(vault, 'total_assets');
 export const worth = (vault: string, shares: bigint) => testnet.read<bigint>(vault, 'convert_to_assets', [sv.i128(shares)]);
 
 // ───────────── the backer ─────────────

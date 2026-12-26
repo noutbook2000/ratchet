@@ -6,6 +6,7 @@ import {
   explain,
   gift,
   inShares,
+  inside,
   makeOffer,
   pledge,
   priceOf,
@@ -85,6 +86,26 @@ export async function restock(me: Signer, say: (line: string) => void = console.
     const { hash } = await pledge(me, TESTNET.practice!, TESTNET.reserve!, await balance(TESTNET.reserve!, me.address), 200, soon + 300 * DAY);
     say(`backed the practice vault with shares, ${Math.round(left(true))} was left ${hash}`);
   }
+}
+
+const ONE = 1_000_000_000_000n;
+/** The coins it takes to bring a vault back to 1, once so many robberies went by that it says less than `low`. */
+export const lacking = (price: bigint, assets: bigint, low = (ONE * 35n) / 100n) =>
+  price > 0n && price < low ? (assets * (ONE - price)) / price : 0n;
+
+/**
+ * Every visitor who robs the practice vault leaves it a third lower for the next one, and after ten of them a
+ * share would be worth next to nothing. When it is that low and nobody is in the middle of a fall, the bot gives
+ * back what was taken, up to 2,000 XLM a run. A real vault has nobody like that.
+ */
+export async function mend(me: Signer, say: (line: string) => void = console.log, low?: bigint) {
+  const vault = TESTNET.practice!;
+  const [price, assets, watch] = await Promise.all([priceOf(vault), inside(vault), watching(vault)]);
+  if (price === null || watch?.slipping) return;
+  const need = lacking(price, assets, low);
+  if (!need) return;
+  const most = units(2_000);
+  say(`the practice vault was at ${(Number(price) / 1e12).toFixed(4)}, mended ${(await gift(me, vault, need < most ? need : most)).hash}`);
 }
 
 /** Real vaults earn. The reserve would not, so the bot leaves it a coin of play money on every run. */

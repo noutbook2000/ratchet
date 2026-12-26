@@ -94,5 +94,5 @@ against 623 cases written down by the contract's own random run.
 ## Not done
 
 - No audit.
-- Not run with real wallets, only with the test wallet made in the browser.
+- Of the five wallets only Varial has been tried, on *Your covers*. The rest was run with the test wallet made in the browser.
 - No legal advice was taken on what a cover like this is called where you live.

@@ -203,8 +203,9 @@ On testnet the wait is 10 seconds instead of 7 days and a fall is confirmed in 1
 that a whole robbery fits into a minute. The pages say so where it matters.
 
 The last two pages work with Varial, xBull, Albedo, Hana and Rabet, and with a test wallet made in the browser. Before a wallet is asked
-to sign, the site reads the whole request and stops unless it holds exactly what the page said. So far the pages have been run from
-start to finish with the test wallet only.
+to sign, the site reads the whole request and stops unless it holds exactly what the page said. Both pages have been run from
+start to finish with the test wallet, and *Your covers* also with Varial: in with one signature, robbed, paid, and out with another.
+The other four wallets have not been tried yet.
 
 There is no server of ours, no account and no analytics.
 
@@ -218,7 +219,8 @@ There is no server of ours, no account and no analytics.
 | Reserve, whose shares may stand behind others | [`CBMAEBBQH7ZZ3Y6X2FUMVWSIEQPPXAQ6CJGZHDWQC6MF5QGLNTSOBXN5`](https://stellar.expert/explorer/testnet/contract/CBMAEBBQH7ZZ3Y6X2FUMVWSIEQPPXAQ6CJGZHDWQC6MF5QGLNTSOBXN5) |
 
 The practice vault, the reserve and the vault the demo puts up for each visitor all run
-[our own code](contracts/demo-vault), with a hole in it on purpose. Addresses and wasm hashes are in
+[our own code](contracts/demo-vault), with a hole in it on purpose. After many robberies the bot fills the practice vault up again
+with play money. Addresses and wasm hashes are in
 [`deployments/testnet.json`](deployments/testnet.json), and the hash of a local build matches the contract on the ledger
 (`npm run test:demo` checks it first).
 
@@ -240,7 +242,7 @@ npm run test:mainnet
 npm run test:demo
 ```
 
-`npm test` runs 47 tests with no network. Two of them hold what the page says a cover is owed, and how many shares come back, against
+`npm test` runs 50 tests with no network. Two of them hold what the page says a cover is owed, and how many shares come back, against
 what the contract did in 623 cases from a random run, to the last unit. `test:mainnet` reads the real vaults and signs nothing.
 `test:demo` goes through the demo, the bot and a payment in shares live on testnet, all at once, with fresh wallets, about a minute and a half.
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Cover, Watch } from '../src/lib/ratchet';
 import { shareNow, sharesLeft, owed, stateOf, type Bond } from '../src/lib/state';
-import { stale } from '../keeper/round';
+import { lacking, stale } from '../keeper/round';
 import cases from './cases.json';
 
 const DAY = 86_400;
@@ -126,4 +126,12 @@ test('the bot shows a vault again only when the contract would learn something',
   const settled = watch({ price: p, slipping: true, began: BigInt(T), confirmed: p, moved: BigInt(T + DAY) });
   assert.ok(!stale(settled, p, T + 31 * DAY, RULES));
   assert.ok(stale(settled, p, T + 31 * DAY + 1, RULES), 'the slip is over for good');
+});
+
+test('the bot mends the practice vault only when it is very low, and then all the way', () => {
+  const one = 1_000_000_000_000n;
+  assert.equal(lacking(one, 1_000n), 0n);
+  assert.equal(lacking((one * 67n) / 100n, 670n), 0n, 'one robbery is part of the show');
+  assert.equal(lacking(one / 4n, 250n), 750n, '1,000 shares at a quarter need three quarters of a coin each');
+  assert.equal(lacking(0n, 0n), 0n, 'an empty vault has no number to mend');
 });

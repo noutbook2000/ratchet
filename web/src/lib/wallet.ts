@@ -5,6 +5,7 @@ import { Keypair, StrKey, TransactionBuilder } from '@stellar/stellar-sdk';
 import { getAddress, getNetworkDetails, isAllowed, isConnected, requestAccess, signTransaction } from '@stellar/freighter-api';
 import type { ModuleInterface } from '@creit.tech/stellar-wallets-kit/types';
 import type { Signer } from './soroban';
+import { waitFor } from './asked';
 import { fund, TESTNET } from './config';
 
 export type WalletId = 'varial' | 'xbull' | 'albedo' | 'hana' | 'rabet';
@@ -89,7 +90,7 @@ function varialWallet(address: string): Wallet {
     name: 'Varial',
     address,
     sign: async (txXdr, passphrase) => {
-      const r = await signTransaction(txXdr, { networkPassphrase: passphrase, address });
+      const r = await waitFor('Varial', () => signTransaction(txXdr, { networkPassphrase: passphrase, address }));
       if (r.error) throw new Error(String(r.error.message ?? r.error));
       return r.signedTxXdr;
     },
@@ -202,7 +203,7 @@ function kitWallet(o: WalletOption & { id: KitId }, address: string): Wallet {
     address,
     sign: async (txXdr, passphrase) => {
       const m = await kit(o.id);
-      const r = await ask(o, () => m.signTransaction(txXdr, { networkPassphrase: passphrase, address }));
+      const r = await waitFor(o.name, () => ask(o, () => m.signTransaction(txXdr, { networkPassphrase: passphrase, address })));
       if (!r?.signedTxXdr) throw new Error(`${o.name} sent back no signed transaction.`);
       return r.signedTxXdr;
     },

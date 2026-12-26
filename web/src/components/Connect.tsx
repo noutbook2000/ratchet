@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { onAsked, whoIsAsked } from '../lib/asked';
 import { shortAddress } from '../lib/format';
 import { connectWallet, disconnect, pickTestWallet, resumeWallet, WALLETS, WalletMissing, type Wallet } from '../lib/wallet';
 
@@ -56,20 +57,31 @@ export function Connect({ onWallet }: { onWallet: (w: Wallet) => void }) {
 }
 
 export function Connected({ wallet, onLeave }: { wallet: Wallet; onLeave: () => void }) {
+  const asked = useSyncExternalStore(onAsked, whoIsAsked);
   return (
-    <p className="wallet">
-      <span>
-        {wallet.name}, {shortAddress(wallet.address)}
-      </span>
-      <button
-        className="link"
-        onClick={() => {
-          disconnect();
-          onLeave();
-        }}
-      >
-        Leave
-      </button>
-    </p>
+    <>
+      <p className="wallet">
+        <span>
+          {wallet.name}, {shortAddress(wallet.address)}
+        </span>
+        <button
+          className="link"
+          onClick={() => {
+            disconnect();
+            onLeave();
+          }}
+        >
+          Leave
+        </button>
+      </p>
+      {asked && (
+        <div className="task asking" role="status">
+          <p className="lead">Waiting for your answer in {asked.name}. Its window may be hiding behind this one.</p>
+          <button type="button" className="link" onClick={asked.stop}>
+            Stop waiting
+          </button>
+        </div>
+      )}
+    </>
   );
 }

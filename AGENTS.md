@@ -12,7 +12,7 @@ README explains the product; this file says how the code fits together and how t
 | contract wasm | repo root | `stellar contract build` (Stellar CLI 30; plain `cargo build` for wasm is refused by soroban-sdk 30) |
 | real vaults, on a local copy | repo root | `node scripts/mainnet-copy.mjs "$PWD/web" <vault> <file>`, then the command at the top of `contracts/ratchet/tests/mainnet_copy.rs` |
 | site, dev | `web/` | `npm ci && npm run dev` (Node 22.12+) |
-| site tests (47) | `web/` | `npm test` (needs the wasm: `stellar contract build` first) |
+| site tests (50) | `web/` | `npm test` (needs the wasm: `stellar contract build` first) |
 | site, type check and build | `web/` | `npm run build` (`tsc -b && vite build`) |
 | real vaults, read-only | `web/` | `npm run test:mainnet` (add `-- --save` to refresh `src/data/last-seen.json`) |
 | the demo, the bot, a payment in shares and one signature in and out, live on testnet | `web/` | `npm run test:demo` (about a minute and a half) |

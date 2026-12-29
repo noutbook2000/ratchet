@@ -243,7 +243,8 @@ npm run test:demo
 ```
 
 `npm test` runs 50 tests with no network. Two of them hold what the page says a cover is owed, and how many shares come back, against
-what the contract did in 623 cases from a random run, to the last unit. `test:mainnet` reads the real vaults and signs nothing.
+what the contract did in 623 cases from a random run, to the last unit. Two more hold the site's calls against the built contract, and are
+skipped until you run `stellar contract build` (below). `test:mainnet` reads the real vaults and signs nothing.
 `test:demo` goes through the demo, the bot and a payment in shares live on testnet, all at once, with fresh wallets, about a minute and a half.
 
 The contracts, with Rust and [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30:
